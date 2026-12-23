@@ -59,6 +59,20 @@ export function exportsDir() {
   return join(dataDir(), 'exports')
 }
 
+export function cacheDir() {
+  return join(dataDir(), 'cache')
+}
+
+export function defaultWechatConfig() {
+  return {
+    enabled: false,
+    appIdRef: 'WECHAT_APP_ID',
+    appSecretRef: 'WECHAT_APP_SECRET',
+    apiBase: 'https://api.weixin.qq.com',
+    author: '',
+  }
+}
+
 export function defaultConfig() {
   const roots = []
   if (process.env.RELAYDESK_ROOTS) {
@@ -72,7 +86,28 @@ export function defaultConfig() {
     defaultBrand: 'linzheng-shenyan',
     brands: {},
     theme: 'brand-ink',
+    wechat: defaultWechatConfig(),
   }
+}
+
+const REF_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+export function normalizeWechatConfig(input) {
+  const base = defaultWechatConfig()
+  const raw = input && typeof input === 'object' ? input : {}
+  const out = Object.assign(base, raw)
+  out.enabled = raw.enabled === true
+  out.appIdRef = REF_PATTERN.test(String(out.appIdRef || '')) ? String(out.appIdRef) : base.appIdRef
+  out.appSecretRef = REF_PATTERN.test(String(out.appSecretRef || '')) ? String(out.appSecretRef) : base.appSecretRef
+  out.apiBase = String(out.apiBase || base.apiBase).trim().replace(/\/+$/, '') || base.apiBase
+  try {
+    const url = new URL(out.apiBase)
+    if (!['http:', 'https:'].includes(url.protocol)) out.apiBase = base.apiBase
+  } catch {
+    out.apiBase = base.apiBase
+  }
+  out.author = String(out.author || '').trim()
+  return out
 }
 
 export function loadConfig({ refresh = false } = {}) {
@@ -94,6 +129,7 @@ export function loadConfig({ refresh = false } = {}) {
   // De-dupe while preserving order
   merged.roots = [...new Set(merged.roots)]
   merged.brands = Object.assign({}, merged.brands || {})
+  merged.wechat = normalizeWechatConfig(Object.assign({}, base.wechat, merged.wechat || {}))
   return merged
 }
 

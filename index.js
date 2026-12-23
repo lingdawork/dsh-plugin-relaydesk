@@ -1,25 +1,20 @@
 /**
  * dsh-plugin-relaydesk — Host half.
  *
- * v0.1 scope: local-only publishing desk.
- *   - Parse a Markdown source + frontmatter (or legacy Tower release draft)
- *   - Render WeChat inline-style HTML, CSDN Markdown, Bilibili release copy
- *   - Run brand/asset preflight checks
- *   - Export a complete release package ZIP
- *   - Keep a local publish ledger in $DSH_HOME/relaydesk/
- *
- * No third-party account, no network call, no automatic publishing.
+ * v0.1: local-only publishing desk (Markdown -> WeChat inline HTML / CSDN / Bilibili / ZIP).
+ * v0.2: optional WeChat Official Account draft API (credentials via refs; draft only, never publish).
  */
 
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { rejectUntrusted } from './lib/admission.js'
-import { loadConfig, saveConfig, listBrands, dataDir, exportsDir } from './src/config.js'
+import { loadConfig, saveConfig, listBrands, dataDir, exportsDir, normalizeWechatConfig } from './src/config.js'
 import { listArticles, resolveArticleInput, parseArticle } from './src/parser.js'
 import { buildArticle, exportPackage, writeBuildDocuments } from './src/build.js'
 import { platformStates, updatePlatformState, markGenerated, listRecords, appendRun, ensureParent } from './src/store.js'
 import { registerAgentTools, createAgentToolDefinitions } from './src/agent-tools.js'
+import { checkWechatCredentials, createWechatDraft, wechatCredentialStatus, WechatDraftError } from './src/wechat.js'
 
 const API_PREFIX = '/dsh-relaydesk/api'
 const MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -127,6 +122,7 @@ function previewPayload(build, platform = 'wechat') {
 }
 
 function publicConfig(config) {
+  const wc = normalizeWechatConfig(config.wechat)
   return {
     roots: config.roots || [],
     defaultBrand: config.defaultBrand || 'linzheng-shenyan',
@@ -138,6 +134,13 @@ function publicConfig(config) {
       colors: brand.colors,
       bannedWordsCount: (brand.bannedWords || []).length,
     })),
+    wechat: {
+      enabled: wc.enabled === true,
+      appIdRef: wc.appIdRef,
+      appSecretRef: wc.appSecretRef,
+      apiBase: wc.apiBase,
+      author: wc.author,
+    },
     dataDir: dataDir(),
     exportsDir: exportsDir(),
     version: PLUGIN_VERSION,
@@ -167,7 +170,12 @@ async function handleGet(ctx, req, res, url) {
     return
   }
   if (q.get('config') === '1') {
-    sendJson(res, 200, { ok: true, config: publicConfig(config), version: PLUGIN_VERSION })
+    const wechat = await wechatCredentialStatus(config, ctx)
+    sendJson(res, 200, { ok: true, config: publicConfig(config), wechat, version: PLUGIN_VERSION })
+    return
+  }
+  if (q.get('wechat') === '1') {
+    sendJson(res, 200, { ok: true, wechat: await wechatCredentialStatus(config, ctx), version: PLUGIN_VERSION })
     return
   }
   const articleInput = q.get('article')
@@ -195,27 +203,49 @@ async function handlePost(ctx, req, res, url) {
     return
   }
   const config = loadConfig()
-  const action = url.pathname.slice(API_PREFIX.length).replace(/^\/+/, '').split('/')[0] || ''
+  const action = url.pathname.slice(API_PREFIX.length).replace(/^\/+/, '').replace(/\/+$/, '') || ''
 
   if (action === 'config') {
-    if (!Array.isArray(body.roots)) {
-      sendJson(res, 400, { ok: false, error: 'roots-invalid', hint: 'roots 必须是目录数组' })
+    const hasRoots = Array.isArray(body.roots)
+    const hasWechat = body.wechat && typeof body.wechat === 'object'
+    if (!hasRoots && !hasWechat) {
+      sendJson(res, 400, { ok: false, error: 'config-invalid', hint: '请提供 roots 目录数组或 wechat 配置对象' })
       return
     }
-    const roots = []
-    for (const item of body.roots) {
-      const dir = String(item || '').trim()
-      if (!dir) continue
-      if (!existsSync(dir) || !statSync(dir).isDirectory()) {
-        sendJson(res, 400, { ok: false, error: 'root-not-found', detail: dir })
-        return
+    const next = Object.assign({}, config)
+    if (hasRoots) {
+      const roots = []
+      for (const item of body.roots) {
+        const dir = String(item || '').trim()
+        if (!dir) continue
+        if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+          sendJson(res, 400, { ok: false, error: 'root-not-found', detail: dir })
+          return
+        }
+        roots.push(dir)
       }
-      roots.push(dir)
+      next.roots = [...new Set(roots)]
     }
-    const next = Object.assign({}, config, { roots: [...new Set(roots)] })
     if (typeof body.defaultBrand === 'string' && body.defaultBrand.trim()) next.defaultBrand = body.defaultBrand.trim()
+    if (hasWechat) {
+      next.wechat = normalizeWechatConfig(Object.assign({}, config.wechat || {}, body.wechat))
+    }
     saveConfig(next)
-    sendJson(res, 200, { ok: true, config: publicConfig(next) })
+    sendJson(res, 200, {
+      ok: true,
+      config: publicConfig(next),
+      wechat: await wechatCredentialStatus(next, ctx),
+    })
+    return
+  }
+
+  if (action === 'wechat/check') {
+    try {
+      const result = await checkWechatCredentials({ config, ctx })
+      sendJson(res, 200, result)
+    } catch (error) {
+      sendJson(res, 500, { ok: false, error: 'wechat-check-failed', detail: String(error?.message || error) })
+    }
     return
   }
 
@@ -268,6 +298,55 @@ async function handlePost(ctx, req, res, url) {
       })
     } catch (error) {
       sendJson(res, 500, { ok: false, error: 'export-failed', detail: String(error?.message || error) })
+    }
+    return
+  }
+
+  if (action === 'wechat/draft') {
+    let articleForState = null
+    try {
+      articleForState = parseArticle(resolved.filePath, { config })
+    } catch {
+      articleForState = null
+    }
+    try {
+      const result = await createWechatDraft({
+        filePath: resolved.filePath,
+        config,
+        ctx,
+        confirm: body.confirm === true,
+        force: body.force === true,
+      })
+      sendJson(res, 200, {
+        ...result,
+        state: platformStates(articleForState || { slug: result.slug }),
+      })
+    } catch (error) {
+      if (error instanceof WechatDraftError) {
+        const status =
+          error.code === 'confirmation-required' || error.code === 'credentials-missing' ? 400 : error.code === 'preflight-failed' ? 422 : 502
+        const payload = error.toJSON()
+        if (articleForState) payload.state = platformStates(articleForState)
+        sendJson(res, status, payload)
+      } else {
+        if (articleForState) {
+          try {
+            updatePlatformState(articleForState, 'wechat', {
+              status: 'failed',
+              note: String(error?.message || error),
+              lastError: String(error?.message || error),
+            })
+          } catch {
+            /* ignore ledger failure */
+          }
+        }
+        sendJson(res, 500, {
+          ok: false,
+          error: 'wechat-draft-failed',
+          detail: String(error?.message || error),
+          state: articleForState ? platformStates(articleForState) : undefined,
+        })
+      }
     }
     return
   }

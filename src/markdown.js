@@ -74,6 +74,7 @@ function placeholderHtml({ index, label, path, theme }) {
 export function renderWechatHtml(markdown, options = {}) {
   const theme = buildTheme(options.brand, { theme: options.theme })
   const source = normalizeMarkdownForWechat(markdown)
+  const imageUrls = options.imageUrls && typeof options.imageUrls === 'object' ? options.imageUrls : null
   const tokens = md.parse(source, {})
   const stats = { li: 0, p: 0, headings: 0, codeBlocks: 0, inlineCode: 0, quotes: 0, images: 0, tables: 0, links: 0 }
   let imageCounter = 0
@@ -173,7 +174,18 @@ export function renderWechatHtml(markdown, options = {}) {
           const altMatch = String(alt).match(/图\s*(\d+)/)
           if (altMatch) index = Number(altMatch[1])
           else index = imageCounter
-          out += placeholderHtml({ index, label: '', path: src, theme })
+          const uploaded = imageUrls
+            ? imageUrls[src] || imageUrls[src.replace(/^\.\//, '')] || null
+            : null
+          if (uploaded) {
+            out +=
+              `<section style="margin:20px 0;text-align:center;">` +
+              `<img src="${escapeHtml(uploaded)}" alt="${escapeHtml(alt || `图 ${index}`)}" ` +
+              `style="display:block;max-width:100%;height:auto;margin:0 auto;border-radius:6px;">` +
+              `</section>`
+          } else {
+            out += placeholderHtml({ index, label: '', path: src, theme })
+          }
           break
         }
         case 'html_inline':

@@ -6,9 +6,10 @@ import { listArticles } from '../src/parser.js'
 import { buildArticle, exportPackage, writeBuildDocuments } from '../src/build.js'
 import { runChecks } from '../src/checks.js'
 import { renderWechatHtml } from '../src/markdown.js'
+import { checkWechatCredentials, createWechatDraft, WechatDraftError } from '../src/wechat.js'
 
 function help() {
-  console.log(`RelayDesk v0.1 — local publishing desk CLI
+  console.log(`RelayDesk v0.2 — local publishing desk CLI
 
 Usage:
   relaydesk list [--root <dir>]...
@@ -16,6 +17,8 @@ Usage:
   relaydesk build <article.md> [--out <dir>]
   relaydesk check <article.md>
   relaydesk export <article.md> [--out <zip>]
+  relaydesk wechat-check
+  relaydesk wechat-draft <article.md> --confirm [--force]
   relaydesk config
 
 Data directory: ${dataDir()}
@@ -57,7 +60,13 @@ async function main() {
     return 0
   }
   if (command === 'config') {
-    console.log(JSON.stringify({ dataDir: dataDir(), exportsDir: exportsDir(), roots: config.roots, defaultBrand: config.defaultBrand }, null, 2))
+    console.log(
+      JSON.stringify(
+        { dataDir: dataDir(), exportsDir: exportsDir(), roots: config.roots, defaultBrand: config.defaultBrand, wechat: config.wechat },
+        null,
+        2
+      )
+    )
     return 0
   }
   if (command === 'list') {
@@ -73,6 +82,19 @@ async function main() {
     }
     for (const item of articles) console.log(`${item.slug}\t${item.title}\t${item.path}`)
     return 0
+  }
+
+  if (command === 'wechat-check') {
+    const result = await checkWechatCredentials({ config })
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2))
+    } else {
+      console.log(`公众号草稿权限自检：${result.ok ? '通过' : '未通过'}`)
+      for (const step of result.steps || []) {
+        console.log(`${step.ok ? '✓' : '✗'} ${step.title}: ${step.message}${step.hint ? `\n  → ${step.hint}` : ''}`)
+      }
+    }
+    return result.ok ? 0 : 1
   }
 
   const filePath = args[1]
@@ -134,6 +156,33 @@ async function main() {
     console.log(`文档目录：${result.outputDir}`)
     console.log(`检查：通过 ${result.checks.summary.pass} · 提醒 ${result.checks.summary.warn} · 错误 ${result.checks.summary.error}`)
     return result.checks.ok ? 0 : 1
+  }
+
+  if (command === 'wechat-draft') {
+    if (flags.confirm !== true) {
+      console.error('创建公众号草稿需要显式确认：请追加 --confirm（只创建草稿，不会发布/群发）。')
+      return 2
+    }
+    try {
+      const result = await createWechatDraft({ filePath: abs, config, confirm: true, force: flags.force === true })
+      if (flags.json) {
+        console.log(JSON.stringify(result, null, 2))
+      } else {
+        console.log(`${result.reused ? '复用已有草稿' : '已创建公众号草稿'}：${result.draftId}`)
+        console.log(`回查校验：${result.verified ? '通过' : '未通过'}`)
+        console.log(`状态：${result.state?.status || 'draft_ready'}`)
+      }
+      return 0
+    } catch (error) {
+      if (error instanceof WechatDraftError) {
+        console.error(`✗ ${error.message}`)
+        if (error.hint) console.error(`  → ${error.hint}`)
+        if (error.wechatCode) console.error(`  错误码：${error.wechatCode}`)
+        if (error.draftId) console.error(`  草稿 ID：${error.draftId}`)
+        return 1
+      }
+      throw error
+    }
   }
 
   console.error(`未知命令：${command}`)

@@ -63,6 +63,7 @@ window.__ModuleLoader__.load({
 .rld-dot { width: 6px; height: 6px; border-radius: 999px; display: inline-block; background: ${T.idle}; flex: 0 0 auto; }
 .rld-dot[data-s="generated"] { background: ${T.ok}; }
 .rld-dot[data-s="copied"] { background: #2B8CBE; }
+.rld-dot[data-s="draft_ready"] { background: #8E5BD9; }
 .rld-dot[data-s="published"] { background: ${T.ok}; }
 .rld-dot[data-s="failed"] { background: ${T.bad}; }
 .rld-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -143,7 +144,13 @@ window.__ModuleLoader__.load({
         body: JSON.stringify(body || {}),
       })
       const data = await res.json().catch(() => null)
-      if (!res.ok || !data || data.ok === false) throw new Error((data && (data.detail || data.error)) || `HTTP ${res.status}`)
+      if (!res.ok || !data || data.ok === false) {
+        const err = new Error((data && (data.detail || data.message || data.hint || data.error)) || `HTTP ${res.status}`)
+        err.data = data
+        err.hint = data && data.hint
+        err.status = res.status
+        throw err
+      }
       return data
     }
 
@@ -203,6 +210,17 @@ window.__ModuleLoader__.load({
         const [editRoots, setEditRoots] = React.useState(false)
         const [rootsText, setRootsText] = React.useState('')
         const [exportInfo, setExportInfo] = React.useState(null)
+        const [wechatStatus, setWechatStatus] = React.useState(null)
+        const [editWechat, setEditWechat] = React.useState(false)
+        const [wechatForm, setWechatForm] = React.useState({
+          enabled: false,
+          appIdRef: 'WECHAT_APP_ID',
+          appSecretRef: 'WECHAT_APP_SECRET',
+          apiBase: 'https://api.weixin.qq.com',
+          author: '',
+        })
+        const [wechatResult, setWechatResult] = React.useState(null)
+        const [wechatConfirm, setWechatConfirm] = React.useState(false)
         const previewRef = React.useRef(null)
 
         function showNotice(message, delay) {
@@ -254,8 +272,19 @@ window.__ModuleLoader__.load({
           }
         }
 
+        async function loadWechatConfig() {
+          try {
+            const res = await getJson(`${API}?config=1&t=${Date.now()}`)
+            if (res.config && res.config.wechat) setWechatForm((prev) => Object.assign({}, prev, res.config.wechat))
+            if (res.wechat) setWechatStatus(res.wechat)
+          } catch {
+            /* config load failure must not hide the publishing desk */
+          }
+        }
+
         React.useEffect(() => {
           loadArticles()
+          loadWechatConfig()
         }, [])
 
         React.useEffect(() => {
@@ -397,10 +426,68 @@ window.__ModuleLoader__.load({
           }
         }
 
+        async function handleSaveWechat() {
+          setBusy('wechat-save')
+          setError('')
+          try {
+            const res = await postJson('/config', { wechat: wechatForm })
+            if (res.config && res.config.wechat) setWechatForm((prev) => Object.assign({}, prev, res.config.wechat))
+            if (res.wechat) setWechatStatus(res.wechat)
+            setEditWechat(false)
+            showNotice('公众号草稿设置已保存（只保存引用名，不保存明文密钥）', 3200)
+          } catch (err) {
+            setError(String(err && err.message ? err.message : err))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        async function handleWechatCheck() {
+          if (busy) return
+          setBusy('wechat-check')
+          setError('')
+          setWechatResult(null)
+          try {
+            const res = await postJson('/wechat/check', {})
+            setWechatResult({ type: 'check', data: res })
+            showNotice(res.ok ? '公众号接口权限自检通过' : '公众号接口权限自检未通过', 3000)
+          } catch (err) {
+            const hint = err && err.hint ? ` ${err.hint}` : ''
+            setError(`${err && err.message ? err.message : err}${hint}`)
+          } finally {
+            setBusy('')
+          }
+        }
+
+        async function confirmWechatDraft(force) {
+          if (!selected || busy) return
+          setBusy('wechat-draft')
+          setError('')
+          try {
+            const res = await postJson('/wechat/draft', { article: selected, confirm: true, force: force === true })
+            setWechatConfirm(false)
+            setWechatResult({ type: 'draft', data: res })
+            if (res.state) {
+              setData((prev) => (prev ? Object.assign({}, prev, { state: res.state }) : prev))
+            }
+            showNotice(res.reused ? `已复用已有草稿：${res.draftId}` : `公众号草稿已创建并回查通过：${res.draftId}`, 4200)
+          } catch (err) {
+            setWechatConfirm(false)
+            const hint = err && err.hint ? ` ${err.hint}` : ''
+            setError(`${err && err.message ? err.message : err}${hint}`)
+            const st = err && err.data && err.data.state
+            if (st) setData((prev) => (prev ? Object.assign({}, prev, { state: st }) : prev))
+          } finally {
+            setBusy('')
+          }
+        }
+
         function selectArticle(id) {
           setSelected(id)
           setExportInfo(null)
           setNotice('')
+          setWechatResult(null)
+          setWechatConfirm(false)
         }
 
         const checkIco = (level) => (level === 'pass' ? '✓' : level === 'warn' ? '!' : '✕')
@@ -414,7 +501,21 @@ window.__ModuleLoader__.load({
             { className: 'rld-brand' },
             h('span', { className: 'rld-brand__glyph' }, h(Glyph, { size: 13 })),
             h('span', { className: 'rld-brand__name' }, '发布台 RelayDesk'),
-            h('span', { className: 'rld-brand__ver' }, 'v0.1')
+            h('span', { className: 'rld-brand__ver' }, 'v0.2')
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'rld-btn rld-btn--ghost',
+              title: '公众号草稿 API 设置',
+              onClick: () => {
+                setEditWechat((v) => !v)
+                setEditRoots(false)
+                loadWechatConfig()
+              },
+            },
+            '公众号'
           ),
           h(
             'button',
@@ -424,6 +525,7 @@ window.__ModuleLoader__.load({
               title: '编辑稿件目录',
               onClick: () => {
                 setEditRoots((v) => !v)
+                setEditWechat(false)
                 setRootsText((roots || []).join('\n'))
               },
             },
@@ -486,7 +588,58 @@ window.__ModuleLoader__.load({
         }
 
         let body = null
-        if (editRoots) {
+        if (editWechat) {
+          const fieldRow = (label, key, placeholder, hint) =>
+            h(
+              'div',
+              { style: { marginBottom: 9 } },
+              h('div', { style: { fontSize: 10.5, color: T.text2, marginBottom: 3 } }, label),
+              h('input', {
+                className: 'rld-field',
+                value: wechatForm[key] || '',
+                placeholder,
+                onChange: (e) => setWechatForm((prev) => Object.assign({}, prev, { [key]: e.target.value })),
+              }),
+              hint ? h('div', { style: { marginTop: 3, color: T.muted, fontSize: 10, lineHeight: 1.5 } }, hint) : null
+            )
+          body = h(
+            'div',
+            { className: 'rld-body' },
+            h(
+              'div',
+              { className: 'rld-card' },
+              h('div', { className: 'rld-card__title' }, '公众号草稿 API 设置（只建草稿，不发布）'),
+              h(
+                'label',
+                { style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 9, fontSize: 11 } },
+                h('input', {
+                  type: 'checkbox',
+                  checked: wechatForm.enabled === true,
+                  onChange: (e) => setWechatForm((prev) => Object.assign({}, prev, { enabled: e.target.checked })),
+                }),
+                '启用公众号草稿 API 模式'
+              ),
+              fieldRow('AppID 凭证引用名', 'appIdRef', 'WECHAT_APP_ID', '引用 DSH 凭证或环境变量中的变量名，不填写 AppID 明文。'),
+              fieldRow('AppSecret 凭证引用名', 'appSecretRef', 'WECHAT_APP_SECRET', '插件不会读取展示或落盘明文 AppSecret，也不发送给前端。'),
+              fieldRow('接口地址（高级）', 'apiBase', 'https://api.weixin.qq.com', '默认官方地址；测试时可指向本机协议兼容服务。'),
+              fieldRow('作者覆盖（可选）', 'author', '默认使用品牌作者', '公众号草稿作者字段最多 16 个字符。'),
+              h(
+                'div',
+                { style: { marginTop: 4, marginBottom: 9, padding: '7px 9px', borderRadius: 7, background: T.surface2, color: T.text2, fontSize: 10.5, lineHeight: 1.6 } },
+                wechatStatus && wechatStatus.configured
+                  ? '凭证引用已解析到值；可以运行「权限自检」。'
+                  : `当前未解析到完整凭证：${wechatStatus ? `${wechatStatus.appIdConfigured ? 'AppID ✓' : 'AppID ✗'} ${wechatStatus.appSecretConfigured ? 'AppSecret ✓' : 'AppSecret ✗'}（引用 ${wechatForm.appIdRef || '-'} / ${wechatForm.appSecretRef || '-'}）` : '保存后可运行权限自检'}`
+              ),
+              h(
+                'div',
+                { style: { display: 'flex', gap: 6, marginTop: 8 } },
+                h('button', { type: 'button', className: 'rld-btn rld-btn--primary', disabled: busy === 'wechat-save', onClick: handleSaveWechat }, busy === 'wechat-save' ? '保存中…' : '保存设置'),
+                h('button', { type: 'button', className: 'rld-btn', onClick: () => setEditWechat(false) }, '取消')
+              ),
+              h('div', { style: { marginTop: 9, color: T.muted, fontSize: 10.5, lineHeight: 1.6 } }, '安全边界：只调用 stable_token、素材上传、草稿新增与草稿回查接口；永不调用发布/群发接口。')
+            )
+          )
+        } else if (editRoots) {
           body = h(
             'div',
             { className: 'rld-body' },
@@ -533,6 +686,15 @@ window.__ModuleLoader__.load({
                         )
                       })
                     ),
+                    ['wechat', 'csdn', 'bilibili'].map((key) => {
+                      const st = (rec.platforms && rec.platforms[key]) || {}
+                      if (!st.draftId) return null
+                      return h(
+                        'div',
+                        { key: 'draft-' + key, className: 'rld-record__row' },
+                        h('span', null, `${PLATFORM_LABEL[key]}草稿 ID：${st.draftId}${st.draftVerified ? ' · 已回查' : ''}`)
+                      )
+                    }),
                     ['wechat', 'csdn', 'bilibili'].map((key) => {
                       const st = (rec.platforms && rec.platforms[key]) || {}
                       if (!st.url) return null
@@ -624,6 +786,129 @@ window.__ModuleLoader__.load({
               )
             : null
 
+          const wState = states.wechat || {}
+          const wc = wechatStatus || {}
+          const wechatDraftCard =
+            platform === 'wechat'
+              ? h(
+                  'div',
+                  { className: 'rld-card', id: 'rld-wechat-draft' },
+                  h(
+                    'div',
+                    { className: 'rld-card__title' },
+                    h('span', null, '公众号草稿 API（只建草稿，不发布）'),
+                    h(
+                      'span',
+                      { style: { fontWeight: 400, color: wc.configured ? T.ok : T.muted } },
+                      wc.configured ? '凭证已配置' : '未配置'
+                    )
+                  ),
+                  wc.configured
+                    ? h(
+                        'div',
+                        { style: { color: T.text2, fontSize: 10.5, lineHeight: 1.6, marginBottom: 7 } },
+                        `凭证引用 ${wc.appIdRef} / ${wc.appSecretRef} · 接口 ${wc.apiBase}`
+                      )
+                    : h(
+                        'div',
+                        { style: { color: T.muted, fontSize: 10.5, lineHeight: 1.6, marginBottom: 7 } },
+                        '先在「公众号」设置里填写 AppID / AppSecret 凭证引用名（插件不保存明文密钥）。没有 API 权限时继续用「复制全文到公众号」。'
+                      ),
+                  wState.draftId
+                    ? h(
+                        'div',
+                        { style: { marginBottom: 7, padding: '6px 8px', borderRadius: 6, background: T.surface2, fontSize: 10.5, lineHeight: 1.6, wordBreak: 'break-all' } },
+                        h('div', null, `草稿 ID：${wState.draftId}`),
+                        h('div', { style: { color: wState.draftVerified ? T.ok : T.bad } }, wState.draftVerified ? '回查校验：通过' : '回查校验：未通过'),
+                        wState.lastError ? h('div', { style: { color: T.bad } }, wState.lastError) : null
+                      )
+                    : null,
+                  h(
+                    'div',
+                    { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: wechatResult || wechatConfirm ? 8 : 0 } },
+                    h(
+                      'button',
+                      { type: 'button', className: 'rld-btn', disabled: busy === 'wechat-check', onClick: handleWechatCheck },
+                      busy === 'wechat-check' ? '自检中…' : '权限自检'
+                    ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'rld-btn rld-btn--primary',
+                        disabled: Boolean(busy) || (wechatStatus && !wechatStatus.configured),
+                        onClick: () => {
+                          setError('')
+                          setWechatResult(null)
+                          setWechatConfirm(true)
+                        },
+                      },
+                      busy === 'wechat-draft' ? '创建中…' : '生成公众号草稿'
+                    )
+                  ),
+                  wechatConfirm
+                    ? h(
+                        'div',
+                        { style: { padding: '8px 9px', borderRadius: 7, border: `1px solid ${T.borderStrong}`, background: T.surface2, fontSize: 10.5, lineHeight: 1.65 } },
+                        h(
+                          'div',
+                          { style: { fontWeight: 600, marginBottom: 4 } },
+                          '确认在公众号后台创建草稿？'
+                        ),
+                        h(
+                          'div',
+                          { style: { color: T.text2, marginBottom: 7 } },
+                          `将上传封面与 ${article.images ? article.images.length : 0} 张正文图，然后创建一篇草稿并回查校验。不会发布或群发，发布仍需你在公众号后台人工确认。`
+                        ),
+                        h(
+                          'div',
+                          { style: { display: 'flex', gap: 6 } },
+                          h(
+                            'button',
+                            { type: 'button', className: 'rld-btn rld-btn--primary', disabled: busy === 'wechat-draft', onClick: () => confirmWechatDraft(false) },
+                            busy === 'wechat-draft' ? '创建草稿中…' : '确认创建草稿'
+                          ),
+                          h('button', { type: 'button', className: 'rld-btn', onClick: () => setWechatConfirm(false) }, '取消')
+                        )
+                      )
+                    : null,
+                  wechatResult && wechatResult.type === 'check'
+                    ? h(
+                        'div',
+                        { style: { marginTop: 7, display: 'flex', flexDirection: 'column', gap: 4 } },
+                        (wechatResult.data.steps || []).map((step, idx) =>
+                          h(
+                            'div',
+                            { key: step.name || idx, className: 'rld-check' },
+                            h('span', { className: 'rld-check__ico', style: { color: step.ok ? T.ok : T.bad } }, step.ok ? '✓' : '✕'),
+                            h(
+                              'div',
+                              { className: 'rld-check__title' },
+                              h('div', null, `${step.title || step.name}：${step.ok ? '通过' : '未通过'}`),
+                              h('div', { className: 'rld-check__detail' }, step.message || ''),
+                              step.hint ? h('div', { className: 'rld-check__detail', style: { color: T.warn } }, step.hint) : null
+                            )
+                          )
+                        )
+                      )
+                    : null,
+                  wechatResult && wechatResult.type === 'draft'
+                    ? h(
+                        'div',
+                        { style: { marginTop: 7, padding: '7px 9px', borderRadius: 7, background: T.surface2, fontSize: 10.5, lineHeight: 1.65, wordBreak: 'break-all' } },
+                        h('div', { style: { fontWeight: 600, color: T.ok } }, wechatResult.data.reused ? '复用已有草稿（内容未变化）' : '草稿已创建并回查通过'),
+                        h('div', null, `草稿 ID：${wechatResult.data.draftId}`),
+                        h('div', { style: { color: T.muted } }, `回查字段：${(wechatResult.data.verify && wechatResult.data.verify.checks ? wechatResult.data.verify.checks.length : 0)} 项全部通过`)
+                      )
+                    : null,
+                  h(
+                    'div',
+                    { style: { marginTop: 7, color: T.muted, fontSize: 10, lineHeight: 1.55 } },
+                    '安全边界：只调用素材上传、draft/add 与 draft/get；不调用发布/群发接口。'
+                  )
+                )
+              : null
+
           const actions =
             platform === 'wechat'
               ? [
@@ -694,6 +979,7 @@ window.__ModuleLoader__.load({
                   states[platformKey] && states[platformKey].status === 'published' ? '更新发布链接' : '标记已发布'
                 )
               ),
+              wechatDraftCard,
               preview,
               checkCard
             ),

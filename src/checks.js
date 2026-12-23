@@ -209,7 +209,7 @@ export function runChecks({ article, config, brand, bodyStats }) {
 
   // 8. Bilibili media
   if (bili.enabled !== false) {
-    if (!bili.video) add('bilibili.video', 'warn', '未配置 B站视频文件', 'v0.1 不自动上传视频，发布时手动上传即可')
+    if (!bili.video) add('bilibili.video', 'warn', '未配置 B站视频文件', '不自动上传视频，发布时手动上传即可')
     else {
       const abs = resolveAssetPath(article, bili.video)
       if (!abs || !existsSync(abs)) add('bilibili.video', 'error', 'B站视频文件缺失', bili.video)

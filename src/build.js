@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, readdirSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { getBrand, exportsDir } from './config.js'
@@ -13,6 +14,14 @@ import {
   generateCheckReport,
   localTimestamp,
 } from './platforms.js'
+
+const PLUGIN_VERSION = (() => {
+  try {
+    return String(createRequire(import.meta.url)('../package.json').version || '0.0.0')
+  } catch {
+    return '0.0.0'
+  }
+})()
 
 const MAX_PACKAGE_BYTES = 512 * 1024 * 1024
 const MAX_PACKAGE_FILES = 500
@@ -68,7 +77,7 @@ export function buildArticle({ filePath, config, now = new Date() }) {
   const bilibiliMd = generateBilibiliMarkdown({ article })
   const publishJson = {
     schema: 1,
-    generator: 'dsh-plugin-relaydesk@0.1.0',
+    generator: `dsh-plugin-relaydesk@${PLUGIN_VERSION}`,
     generatedAt,
     article: {
       title: article.title,

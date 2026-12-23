@@ -1,8 +1,9 @@
 import { join } from 'node:path'
 import { loadConfig, exportsDir } from './config.js'
-import { listArticles, resolveArticleInput } from './parser.js'
+import { listArticles, resolveArticleInput, parseArticle } from './parser.js'
 import { buildArticle, exportPackage, writeBuildDocuments } from './build.js'
-import { markGenerated } from './store.js'
+import { markGenerated, platformStates } from './store.js'
+import { checkWechatCredentials, createWechatDraft, WechatDraftError } from './wechat.js'
 
 function resolveForAgent(input, config) {
   const raw = String(input || '').trim()
@@ -53,7 +54,7 @@ function summarizeChecks(checks) {
   }
 }
 
-export function createAgentToolDefinitions() {
+export function createAgentToolDefinitions(ctx = null) {
   return [
     tool(
       'relaydesk_list',
@@ -171,6 +172,56 @@ export function createAgentToolDefinitions() {
         }
       }
     ),
+    tool(
+      'relaydesk_wechat_check',
+      '检查公众号草稿 API 是否可用：解析 AppID/AppSecret 凭证引用，依次测试 stable_token、素材接口权限、草稿接口权限。只产生极少量只读权限探针请求，不上传素材、不创建草稿、不发布。',
+      { properties: {} },
+      async () => {
+        const config = loadConfig()
+        return checkWechatCredentials({ config, ctx })
+      }
+    ),
+    tool(
+      'relaydesk_wechat_draft',
+      '把一篇源稿创建为公众号草稿：上传封面与正文图片、调用 draft/add、再用 draft/get 回查校验。默认只创建草稿，绝不调用发布/群发接口。必须由用户在对话中明确确认后才能传 confirm=true；相同内容会复用已有草稿不重复创建。',
+      {
+        properties: {
+          article: { type: 'string', description: '稿件路径、id 或 slug' },
+          confirm: { type: 'boolean', description: '用户明确确认创建草稿后才可传 true' },
+          force: { type: 'boolean', description: '可选：忽略同内容幂等复用，强制新建草稿（默认 false）' },
+        },
+        required: ['article', 'confirm'],
+      },
+      async ({ article, confirm, force }) => {
+        const config = loadConfig()
+        const filePath = resolveForAgent(article, config)
+        try {
+          const result = await createWechatDraft({
+            filePath,
+            config,
+            ctx,
+            confirm: confirm === true,
+            force: force === true,
+          })
+          return {
+            ok: true,
+            reused: result.reused,
+            title: result.title,
+            slug: result.slug,
+            draftId: result.draftId,
+            verified: result.verified,
+            verify: result.verify,
+            state: result.state,
+          }
+        } catch (error) {
+          if (error instanceof WechatDraftError) {
+            const parsed = parseArticle(filePath, { config })
+            return { ...error.toJSON(), state: platformStates(parsed) }
+          }
+          return { ok: false, error: 'wechat-draft-failed', detail: String(error?.message || error) }
+        }
+      }
+    ),
   ]
 }
 
@@ -178,7 +229,7 @@ export function registerAgentTools(ctx) {
   const registered = []
   const attach = (tools) => {
     if (!tools || typeof tools.register !== 'function') return
-    for (const definition of createAgentToolDefinitions()) {
+    for (const definition of createAgentToolDefinitions(ctx)) {
       try {
         const dispose = tools.register(definition)
         if (typeof dispose === 'function') registered.push(dispose)

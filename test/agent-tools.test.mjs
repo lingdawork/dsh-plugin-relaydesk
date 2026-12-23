@@ -16,7 +16,7 @@ test('agent tools register and execute inspect/check/render/export', async () =>
   saveConfig(Object.assign(loadConfig(), { roots: [dir] }))
   const definitions = createAgentToolDefinitions()
   const byName = Object.fromEntries(definitions.map((tool) => [tool.name, tool]))
-  for (const name of ['relaydesk_list', 'relaydesk_inspect', 'relaydesk_check', 'relaydesk_render', 'relaydesk_export']) {
+  for (const name of ['relaydesk_list', 'relaydesk_inspect', 'relaydesk_check', 'relaydesk_render', 'relaydesk_export', 'relaydesk_wechat_check', 'relaydesk_wechat_draft']) {
     assert.ok(byName[name], `missing tool ${name}`)
     assert.equal(byName[name].parameters.type, 'object')
     assert.equal(byName[name].output.schema.type, 'string')
@@ -53,5 +53,5 @@ test('agent tools register and execute inspect/check/render/export', async () =>
     get: (name) => (name === 'tools' ? { register: (def) => { registered.push(def.name); return () => {} } } : null),
     effect: () => {},
   })
-  assert.equal(registered.length, 5)
+  assert.equal(registered.length, 7)
 })

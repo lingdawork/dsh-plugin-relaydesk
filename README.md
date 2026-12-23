@@ -2,50 +2,61 @@
 
 > **一稿入台，多端就绪。**
 >
-> DSH 右侧栏里的本地内容发布工作台：一份 Markdown 源稿，自动生成公众号可粘贴版、CSDN 长文、B站发布包、发布前检查与 ZIP 发布包，并记录每个平台的发布状态。
+> DSH 右侧栏里的内容发布工作台：一份 Markdown 源稿，自动生成公众号可粘贴版、CSDN 长文、B站发布包、发布前检查与 ZIP 发布包；账号具备接口权限时，可把公众号草稿直接建到公众号后台（默认只建草稿，绝不自动发布）。
 
-`dsh-plugin-relaydesk` · v0.1.0 · Apache-2.0 · 本地优先 · 零账号 · 不自动群发
+`dsh-plugin-relaydesk` · v0.2.0 · Apache-2.0 · 本地优先 · 手动模式零账号 · 不自动群发
 
-![RelayDesk 右侧栏面板](docs/assets/relaydesk-panel.png)
+![RelayDesk 公众号草稿面板](docs/assets/relaydesk-v02-draft.png)
 
 ## 为什么做
 
 从飞书/Markdown 直接把正文复制进公众号编辑器，列表圆点和正文会被拆开，加粗、代码块、引用样式都会掉；同一篇内容还要分别维护公众号、CSDN、B站的版本、封面、标签和素材，发布后链接只能靠记忆。
 
-RelayDesk 做一个中间层：**Markdown 是唯一事实源，平台版本是派生产物**。
+RelayDesk 做一个中间层：**Markdown 是唯一事实源，平台版本是派生产物；公众号草稿是可选增强，手动复制模式永久保留**。
 
 ```
 Markdown 源稿（frontmatter / 旧版发布稿）
         ↓ 解析 · 渲染 · 检查
 公众号内联 HTML / CSDN Markdown / B站发布文案 / 检查报告
-        ↓ 复制 · 草稿 · 导出 ZIP
+        ├─ 手动模式：复制 · 导出 ZIP（零网络请求）
+        └─ 草稿 API 模式（可选）：上传封面/正文图 → draft/add → draft/get 回查
+        ↓
 各平台后台（人工确认后发布）
 ```
 
-## v0.1 能做什么
+## v0.2 能做什么
 
-- **源稿解析**：读取 Markdown + YAML frontmatter；兼容旧版「主标题 / 摘要 / 正文」结构的发布稿（本次塔台 0.12.19 即用旧版格式直接跑通）。
+### 本地发布包（v0.1 起）
+
+- **源稿解析**：读取 Markdown + YAML frontmatter；兼容旧版「主标题 / 摘要 / 正文」结构的发布稿。
 - **公众号渲染**：Markdown → 全内联样式 HTML，无 `<style>`、无 class；支持标题、段落、加粗、行内代码、代码块、引用、表格、分隔线、嵌套列表与图片占位框。
-- **一键复制**：独立的公众号可粘贴版 HTML，顶部「复制全文到公众号」按钮；右侧栏里同样可以复制富文本。
-- **CSDN 发布包**：标题、摘要、标签、专栏、封面清单 + 可直接粘贴的 Markdown 正文；支持 `asset_base_url` 把本地图片替换成 raw 外链。
+- **一键复制**：独立公众号可粘贴版 HTML 与右侧栏富文本复制。
+- **CSDN 发布包**：标题、摘要、标签、分类、封面清单 + Markdown 正文；支持 `asset_base_url` 改写外链。
 - **B站发布包**：标题、简介、标签、置顶评论、动态文案、视频/字幕/封面/分区检查清单。
-- **发布前检查**：列表/代码块渲染结构、公众号标题与摘要长度、品牌禁用词与署名、主体禁词、CSDN 标签/摘要、B站标题、图片/封面/视频/字幕是否存在与尺寸/体积提醒。
-- **ZIP 发布包**：`文档/`、`素材/`、`视频/`、`字幕`、`publish.json` 打成自包含 ZIP。
-- **发布台账**：本地记录每篇文章每个平台的 `未生成 / 已生成 / 已复制 / 已发布` 状态与链接；生成/导出不会把已复制或已发布状态覆盖回去。
-- **三种入口**：
-  - DSH 右侧栏「发布台」面板（输入框工具行也有入口）
-  - 本机 HTTP API：`/dsh-relaydesk/api`
-  - CLI：`relaydesk list / inspect / check / build / export`
-  - DSH Agent 工具：`relaydesk_list`、`relaydesk_inspect`、`relaydesk_check`、`relaydesk_render`、`relaydesk_export`
+- **发布前检查**：列表/代码块结构、标题摘要长度、品牌禁用词与署名、主体禁词、素材存在与尺寸/体积、CSDN/B站字段。
+- **ZIP 发布包**：文档 + 素材 + 视频 + 字幕 + `publish.json`。
+- **本地台账**：每篇文章每个平台的 `未生成 / 已生成 / 已复制 / 草稿 / 已发布 / 失败` 状态与链接。
 
-### 不做什么（v0.1 边界）
+### 公众号草稿 API（v0.2 新增，可选）
 
-- 不连接公众号/CSDN/B站账号，不调用任何平台接口；
-- 不自动发布、不群发、不绕过验证码/风控；
-- 不上传源稿或素材，不发任何网络请求；
-- 不做富文本在线编辑（排版交给内联渲染器与公众号后台）。
+- **凭证引用**：只保存 `appIdRef` / `appSecretRef`（环境变量名或 DSH 凭证引用名），通过 `ctx.credentials` 或环境变量按次解析；**不保存明文 AppSecret、不返回前端、不写日志**。
+- **权限自检**：`stable_token` → 素材接口权限 → 草稿接口权限；对 `40164`（IP 白名单）、`48001`（未授权）、`40013`（AppID 无效）、`40125`（AppSecret 无效）等给出可操作中文提示。
+- **自动上传**：
+  - 封面 → 永久素材 `material/add_material` 得到 `thumb_media_id`；
+  - 正文图片 → `media/uploadimg` 得到微信 URL，替换源稿图片占位；
+  - 支持 JPG/PNG 且单张 ≤1MB；GIF 或超限图片在上传前拦截并提示继续用手动复制模式。
+- **创建草稿**：`draft/add`，字段包含标题、作者、摘要、正文、原文链接、封面 `media_id`。
+- **强制回查**：创建后一定调用 `draft/get` 校验标题、作者、摘要、封面 `media_id`、正文非空、正文图 URL 存在、无上传占位；校验不通过标记 `failed` 并保留草稿 ID。
+- **幂等复用**：同一文章 + 同内容 hash 重复点击，默认先回查已有草稿，通过则直接复用，不重复上传/建草稿；源稿变化或 `force=true` 才新建。
+- **安全边界**：只调用素材上传、草稿新增与草稿查询接口，**永不调用发布/群发接口**；发布永远留给公众号后台人工确认。
+- **手动模式始终可用**：没有 API 权限（如未认证个人订阅号）时继续「复制全文到公众号」+ ZIP 发布包。
 
-公众号草稿 API 计划在 v0.2 接入；CSDN/B站浏览器辅助与回查在 v0.3；先把手动发布链路做稳。
+### 不做什么
+
+- 不自动群发、不调用公众号发布/`freepublish` 接口；
+- 不连接 CSDN/B站账号、不调用其发布接口（v0.3 再考虑浏览器辅助）；
+- 不保存明文 AppSecret/Cookie；
+- 不做富文本在线编辑。
 
 ## 安装
 
@@ -78,7 +89,7 @@ dsh plugin --profile <your-profile> add link:$(pwd)
 
 要求：Node.js ≥ 22.6，DSH 兼容范围见 `package.json`（已验证 `0.3.0-rc.2`）。
 
-## 配置稿件目录
+## 配置稿件目录与公众号草稿
 
 RelayDesk 只读取你在 `config.json` 中配置的目录，不会扫描全盘。默认位置：
 
@@ -86,7 +97,7 @@ RelayDesk 只读取你在 `config.json` 中配置的目录，不会扫描全盘�
 $DSH_HOME/relaydesk/config.json
 ```
 
-示例：
+完整示例：
 
 ```json
 {
@@ -96,15 +107,38 @@ $DSH_HOME/relaydesk/config.json
     "/home/you/content/drafts"
   ],
   "defaultBrand": "linzheng-shenyan",
-  "brands": {}
+  "brands": {},
+  "wechat": {
+    "enabled": true,
+    "appIdRef": "WECHAT_APP_ID",
+    "appSecretRef": "WECHAT_APP_SECRET",
+    "apiBase": "https://api.weixin.qq.com",
+    "author": ""
+  }
 }
 ```
 
-也可以在右侧栏点右上角「目录」直接添加/删除目录。API 与 Agent 工具只接受 `roots` 内的 Markdown 文件。
+- `roots`、`defaultBrand` 可在右侧栏「目录」里编辑；
+- `wechat` 可在右侧栏「公众号」设置里编辑，保存时**只写引用名与接口地址**；
+- 实际的 AppID / AppSecret 通过 DSH 凭证服务（`ctx.credentials.resolve(ref)`）或同名环境变量提供；
+- `author` 可选，为空时使用 `platforms.wechat.author_display` 或品牌作者；
+- `apiBase` 默认官方地址，测试时可指向本机协议兼容服务。
+
+### 公众号凭证怎么提供
+
+任选一种：
+
+1. 在 DSH 凭证配置里保存 `WECHAT_APP_ID` 与 `WECHAT_APP_SECRET`；
+2. 启动 DSH 时设置同名环境变量：
+
+```bash
+export WECHAT_APP_ID=wx...
+export WECHAT_APP_SECRET=...
+```
+
+插件不会读取、展示或记录明文值；自检与创建草稿时按次解析。
 
 ### 品牌禁用词（可选）
-
-在 `config.json` 里追加：
 
 ```json
 {
@@ -138,6 +172,7 @@ platforms:
     title: "公众号标题（≤30 字）"
     digest: "公众号摘要（≤120 字）"
     cover: "素材/公众号封面-900x383.png"
+    author_display: "林正"
   csdn:
     enabled: true
     title: "CSDN 标题"
@@ -165,16 +200,15 @@ platforms:
 【图1｜上传 `素材/演示动图.gif`】
 ```
 
-也支持标准 Markdown 图片 `![说明](素材/xxx.png)`；两种写法在公众号 HTML 中都会变成虚线占位框，在 CSDN 发布稿中会还原成 Markdown 图片。
+也支持标准 Markdown 图片 `![说明](素材/xxx.png)`；两种写法在公众号 HTML 中都会变成虚线占位框，在 CSDN 发布稿中会还原成 Markdown 图片。创建公众号草稿时，图片位会被上传后的微信 URL 替换成 `<img>`。
+
+> 公众号草稿接口只接受 JPG/PNG 正文图且 ≤1MB。正文包含 GIF 时创建草稿会在上传前被拦截并提示；请继续用「复制全文到公众号」手动上传 GIF，或把图片转为 JPG/PNG。
 
 ### 兼容：旧版发布稿
 
 没有 frontmatter 也可以识别「**主标题** / **摘要** / **作者** / **封面** / 文中图片上传顺序 + `## 正文` + 分隔线」这种结构；塔台 0.12.19 的 `01-公众号-塔台0.12.19.md` 即直接通过。
 
-旧版源稿会尝试从同目录自动识别：
-
-- `素材/` 里的头图/16:9 封面与 B站封面；
-- `*.mp4`（优先「配音配乐」）与 `*.srt` 作为 B站视频/字幕。
+旧版源稿会尝试从同目录自动识别头图/16:9 封面、B站封面、视频与字幕。
 
 ## 使用
 
@@ -182,22 +216,38 @@ platforms:
 
 1. 打开右侧栏「发布台」，选择稿件；
 2. 切换「公众号 / CSDN / B站」平台标签，查看内联预览与检查；
-3. 公众号：点「复制全文到公众号」→ 去公众号编辑器粘贴 → 在虚线图片位上传对应素材；
+3. 公众号手动模式：点「复制全文到公众号」→ 去公众号编辑器粘贴 → 在虚线图片位上传对应素材；
 4. CSDN：复制 Markdown，在 CSDN 编辑器切到 Markdown 模式整篇粘贴；
 5. B站：复制发布文案，按检查清单上传视频/字幕/封面；
 6. 点「导出发布包 ZIP」得到完整压缩包，右上角出现下载链接；
-7. 发布后在「标记已发布」里填写链接；「发布记录」页可统一查看。
+7. 公众号草稿 API 模式（可选）：
+   - 点右上角「公众号」填写 AppID / AppSecret 引用名并保存；
+   - 点「权限自检」确认三项通过；
+   - 点「生成公众号草稿」→ 在确认框里点「确认创建草稿」；
+   - 面板显示草稿 ID、回查校验结果与状态「公众号 · 草稿」；
+   - 再次点击同内容会提示「复用已有草稿（内容未变化）」；
+8. 发布后在「标记已发布」里填写链接；「发布记录」页可统一查看状态、草稿 ID 与链接。
 
-生成/导出默认写到：
+![发布记录页](docs/assets/relaydesk-v02-records.png)
+
+### 草稿生成流程与状态
 
 ```
-$DSH_HOME/relaydesk/
-├── state.json       # 发布台账
-├── runs.jsonl       # 操作审计（不含密钥）
-├── exports/
-│   ├── <slug>/      # 最新的 6 个发布文档
-│   └── <slug>-发布包.zip
+权限自检（只读探针）
+  ├─ stable_token
+  ├─ material/get_materialcount
+  └─ draft/count
+创建草稿（需要面板显式确认）
+  ├─ 发布前检查（有 error 直接拒绝）
+  ├─ 校验封面与全部正文图（格式/大小，先校验再上传）
+  ├─ material/add_material（封面 → thumb_media_id）
+  ├─ media/uploadimg（正文图 → 微信 URL）
+  ├─ draft/add（只建草稿）
+  └─ draft/get 回查（标题/作者/摘要/封面/正文图/无占位）
+成功 → draft_ready；回查失败或接口报错 → failed（保留 draftId / lastError）
 ```
+
+同一篇源稿、同一份内容 hash：已有 `draft_ready` 草稿且回查通过时直接复用；内容变化或显式 `force` 才新建。旧的公众号草稿不会自动删除。
 
 ### CLI
 
@@ -216,6 +266,13 @@ relaydesk build article.md --out ./out
 
 # 导出完整发布包 ZIP
 relaydesk export article.md --out ./tower-release.zip
+
+# 公众号草稿权限自检
+relaydesk wechat-check
+
+# 创建公众号草稿（必须显式 --confirm，只建草稿）
+relaydesk wechat-draft article.md --confirm
+relaydesk wechat-draft article.md --confirm --force   # 忽略同内容复用
 ```
 
 ### Agent 工具
@@ -229,8 +286,29 @@ relaydesk export article.md --out ./tower-release.zip
 | `relaydesk_check` | 执行完整发布前检查 |
 | `relaydesk_render` | 生成 6 个发布文档并返回预览片段 |
 | `relaydesk_export` | 导出完整发布包 ZIP |
+| `relaydesk_wechat_check` | 检查公众号凭证与三项接口权限（只读探针） |
+| `relaydesk_wechat_draft` | 创建公众号草稿并回查；`confirm=true` 必须来自用户明确确认，默认只建草稿 |
 
-所有工具只读写本机，不调用第三方平台。
+![Agent 工具真实调用](docs/assets/relaydesk-v02-agent.png)
+
+所有本地工具只读写本机；草稿相关工具仅访问配置的公众号接口，不调用发布/群发接口。
+
+## 本地 API
+
+前缀：`/dsh-relaydesk/api`（沿用 DSH 宿主同源准入校验）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `?articles=1` | 稿件列表 |
+| GET | `?records=1` | 发布台账（含草稿 ID、回查标记） |
+| GET | `?config=1` | 公共配置与凭证是否已解析 |
+| GET | `?wechat=1` | 公众号凭证状态（不含值） |
+| GET | `?article=<id>&platform=wechat` | 稿件预览与检查 |
+| POST | `/config` | 保存 roots 和/或 wechat 设置（拒绝不存在目录；wechat 只接受引用名） |
+| POST | `/render` / `/export` / `/copy` / `/record` | 本地渲染 / 打包 / 复制记录 / 状态记录 |
+| POST | `/wechat/check` | 公众号权限自检 |
+| POST | `/wechat/draft` | 创建草稿 `{article, confirm:true, force?:false}`；未确认返回 400 |
+| GET | `/download?name=<zip>` | 下载本地发布包 |
 
 ## 发布前检查
 
@@ -252,11 +330,13 @@ relaydesk export article.md --out ./tower-release.zip
 
 ## 安全与隐私
 
-- 所有解析、渲染、检查、导出都在本机完成；**零网络请求**；
+- **手动模式**：解析、渲染、检查、导出全部在本机完成，零网络请求；
+- **草稿模式**：仅当用户配置凭证并点击自检/创建草稿时，访问配置的公众号接口；调用范围仅限 `stable_token`、`material/get_materialcount`、`draft/count`、`material/add_material`、`media/uploadimg`、`draft/add`、`draft/get`；**没有发布/群发接口调用**；
 - 只读 `roots` 配置的目录，API 拒绝目录外路径；
-- 默认只生成发布包，不执行发布；没有保存 AppID/AppSecret/Cookie；
-- 本地 HTTP 路由沿用 DSH 宿主的准入校验（`connection.requestRejection`）；
-- 审计日志 `runs.jsonl` 只记动作与文件，不含密钥或正文。
+- AppID / AppSecret 仅以引用名保存；通过 DSH 凭证或环境变量按次解析，不返回前端、不写日志、不进入发布包；
+- access_token 只缓存在 `$DSH_HOME/relaydesk/cache/`（文件权限 0600），不写日志；
+- 审计日志 `runs.jsonl` 只记动作、slug、草稿 ID、错误码与摘要，不含密钥或正文；
+- 默认只创建草稿；发布永远需要用户在公众号后台人工确认。
 
 ## 开发
 
@@ -266,15 +346,16 @@ npm install
 npm test
 ```
 
-测试覆盖：
+当前 **25 项测试全绿**，覆盖：
 
 - frontmatter 解析、平台覆盖合并、旧版发布稿解析；
-- 公众号 HTML 内联样式、列表/嵌套列表/代码块/表格/图片位；
+- 公众号 HTML 内联样式、列表/嵌套列表/代码块/表格/图片位、上传图 URL 替换；
 - 品牌禁用词、缺失素材、检查规则；
 - 6 个文档生成、`publish.json`、ZIP 结构与 `unzip -t`；
-- HTTP API：配置目录、列表、预览、渲染、复制记录、发布记录、导出、下载、越界拒绝；
+- HTTP API：配置目录/凭证、列表、预览、渲染、复制记录、发布记录、导出、下载、越界拒绝；
 - Agent 工具定义与执行；
-- 塔台 0.12.19 真实旧版源稿回归。
+- 塔台 0.12.19 真实旧版源稿回归；
+- 公众号协议兼容 mock 服务：凭证解析、权限自检、错误码映射（40125/40164/48001）、封面/正文图 multipart 上传、`draft/add`、`draft/get` 回查、回查失败、GIF 预检、幂等复用与内容变更、绝不调用发布接口。
 
 ### 目录结构
 
@@ -285,16 +366,19 @@ dsh-plugin-relaydesk/
 ├── bin/relaydesk.js         # 本地 CLI
 ├── src/
 │   ├── parser.js            # Markdown + frontmatter / 旧版发布稿解析
-│   ├── markdown.js          # 公众号内联 HTML 渲染器
+│   ├── markdown.js          # 公众号内联 HTML 渲染器（支持上传图 URL）
 │   ├── platforms.js         # 公众号可粘贴页 / CSDN / B站 / 总览
 │   ├── checks.js            # 发布前检查与图片尺寸读取
+│   ├── wechat.js            # 公众号草稿适配器（token/上传/草稿/回查）
 │   ├── build.js             # 构建与 ZIP 打包
 │   ├── zip.js               # 无依赖 ZIP 写入器
 │   ├── store.js             # 发布台账
-│   ├── config.js            # 品牌/目录配置
+│   ├── config.js            # 品牌/目录/公众号配置
 │   └── agent-tools.js       # DSH Agent 工具
-├── test/                    # node --test 测试
-├── docs/                    # 验收记录与截图
+├── test/
+│   ├── wechat-mock-server.mjs  # 协议兼容假微信服务（真实 HTTP + multipart）
+│   └── wechat.test.mjs         # 草稿适配器与安全边界测试
+├── docs/                    # v0.1 / v0.2 验收记录与截图
 └── locale/                  # zh/en 元数据
 ```
 
@@ -303,14 +387,15 @@ dsh-plugin-relaydesk/
 | 版本 | 内容 | 状态 |
 |---|---|---|
 | **v0.1** | 本地发布包：解析、公众号内联 HTML、CSDN/B站、检查、ZIP、台账、右侧栏、CLI/Agent 工具 | ✅ 已完成 |
-| v0.2 | 公众号草稿 API：凭证引用、权限自检、封面上传、正文图上传、草稿创建与回查；默认只建草稿 | 待做 |
-| v0.3 | CSDN/B站浏览器辅助草稿、发布台账增强与失败重试 | 待做 |
+| **v0.2** | 公众号草稿 API：凭证引用、权限自检、封面上传、正文图上传、草稿创建与回查、幂等与失败台账、Agent 工具/CLI | ✅ 已完成（协议兼容 mock 端到端验收；真实账号待凭证） |
+| v0.3 | CSDN/B站浏览器辅助草稿、台账增强与失败重试 | 待做 |
 | v0.4 | 品牌主题、平台改写 diff、知乎/掘金 | 待做 |
-| v1.0 | README/截图/CI/Release/npm/dsh-plugin.org 收录 | 待做 |
+| v1.0 | CI/Release/npm/dsh-plugin.org 收录 | 进行中 |
 
 ## 验收记录
 
-见 [`docs/v0.1-验收记录.md`](docs/v0.1-验收记录.md)：塔台 0.12.19 跑通，25 个列表项 / 7 个列表 / 29 个段落 / 4 个图片位，复制按钮与 DSH 面板端到端验证通过。
+- [`docs/v0.1-验收记录.md`](docs/v0.1-验收记录.md)：塔台 0.12.19 跑通，25 个列表项 / 7 个列表 / 29 个段落 / 4 个图片位。
+- [`docs/v0.2-验收记录.md`](docs/v0.2-验收记录.md)：公众号草稿全链路（权限自检 → 封面上传 → 正文图上传 → 草稿创建 → 回查 → 幂等复用 → 发布记录）在真实 DSH 面板 + 协议兼容 mock 微信服务端到端通过。
 
 ## License
 
