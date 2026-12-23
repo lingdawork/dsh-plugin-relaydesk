@@ -1,0 +1,102 @@
+{
+  "name": "dsh-plugin-relaydesk",
+  "version": "0.1.0",
+  "description": "RelayDesk: a local publishing desk in the DSH right sidebar — one Markdown source, ready-to-paste WeChat HTML, CSDN/Bilibili release kits and a local publish ledger.",
+  "author": "LingDaAi (lingda-ai)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lingdawork/dsh-plugin-relaydesk.git"
+  },
+  "homepage": "https://github.com/lingdawork/dsh-plugin-relaydesk#readme",
+  "bugs": {
+    "url": "https://github.com/lingdawork/dsh-plugin-relaydesk/issues"
+  },
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "relaydesk": "./bin/relaydesk.js"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "bin",
+    "lib",
+    "src",
+    "assets",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "docs",
+    "test"
+  ],
+  "icon": "./icon.svg",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "relaydesk",
+    "wechat",
+    "wechat-mp",
+    "markdown",
+    "publishing",
+    "content-ops",
+    "local-first"
+  ],
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": {
+    "node": ">=22.6",
+    "dsh": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-0 <0.2.4-0 || >=0.3.0-0 <0.3.1-0 || >=0.3.1-0 <0.4.0-0"
+  },
+  "dependencies": {
+    "markdown-it": "^14.1.0",
+    "yaml": "^2.6.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    },
+    "catalog": {
+      "category": "workflow",
+      "summary": {
+        "en": "Local publishing desk for DSH: one Markdown draft becomes a ready-to-paste WeChat article, CSDN and Bilibili release kits, with preflight checks and a publish ledger.",
+        "zh": "DSH 右侧栏的本地发布台：一份 Markdown 源稿生成公众号可粘贴版、CSDN/B站发布包，附带发布前检查与发布记录。"
+      },
+      "capabilities": [
+        "local-endpoint",
+        "dsh-client-ui-sidebar-right",
+        "markdown-export"
+      ]
+    },
+    "compatibility": {
+      "dsh": ">=0.2.2-rc.5 <0.2.3-0 || >=0.2.3-0 <0.2.4-0 || >=0.3.0-0 <0.3.1-0 || >=0.3.1-0 <0.4.0-0",
+      "dshReleases": {
+        "0.2.2-rc.5": "compatible",
+        "0.3.0-rc.1": "compatible",
+        "0.3.0-rc.2": "compatible",
+        "0.2.3-alpha.4": "compatible"
+      }
+    }
+  },
+  "scripts": {
+    "test": "node scripts/run-tests.mjs",
+    "test:unit": "node --test test/*.test.mjs"
+  }
+}

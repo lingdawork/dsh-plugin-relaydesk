@@ -1,0 +1,220 @@
+import { join } from 'node:path'
+import { loadConfig, exportsDir } from './config.js'
+import { listArticles, resolveArticleInput } from './parser.js'
+import { buildArticle, exportPackage, writeBuildDocuments } from './build.js'
+import { markGenerated } from './store.js'
+
+function resolveForAgent(input, config) {
+  const raw = String(input || '').trim()
+  if (!raw) throw new Error('缺少 article 参数：请传入稿件路径、文章 id 或 slug')
+  let filePath = resolveArticleInput(raw, config)
+  if (!filePath) {
+    const q = raw.toLowerCase()
+    const list = listArticles(config.roots, { config })
+    const hit = list.find(
+      (item) =>
+        item.id === raw ||
+        item.slug.toLowerCase() === q ||
+        item.path === raw ||
+        item.relativePath.toLowerCase() === q ||
+        item.title.toLowerCase().includes(q)
+    )
+    if (hit) filePath = hit.path
+  }
+  if (!filePath) {
+    throw new Error(`未找到稿件「${raw}」。请先用 relaydesk_list 查看已配置目录内的稿件，或把稿件放入配置的 roots。`)
+  }
+  return filePath
+}
+
+function tool(name, description, parameters, handler) {
+  return {
+    name,
+    description,
+    parameters: Object.assign({ type: 'object', additionalProperties: false }, parameters),
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: String(value) }],
+    },
+    async execute(args) {
+      const input = args && typeof args === 'object' ? args : {}
+      const result = await handler(input)
+      return JSON.stringify(result, null, 2)
+    },
+  }
+}
+
+function summarizeChecks(checks) {
+  return {
+    ok: checks.ok,
+    summary: checks.summary,
+    warnings: checks.items.filter((item) => item.level === 'warn').map((item) => ({ id: item.id, title: item.title, detail: item.detail })),
+    errors: checks.items.filter((item) => item.level === 'error').map((item) => ({ id: item.id, title: item.title, detail: item.detail })),
+  }
+}
+
+export function createAgentToolDefinitions() {
+  return [
+    tool(
+      'relaydesk_list',
+      '列出 RelayDesk 已配置稿件目录中的可发布 Markdown 稿件（标题、slug、路径、平台与更新时间）。只读本地文件，不上传、不发布。',
+      { properties: {} },
+      async () => {
+        const config = loadConfig()
+        const articles = listArticles(config.roots, { config })
+        return { ok: true, roots: config.roots, count: articles.length, articles }
+      }
+    ),
+    tool(
+      'relaydesk_inspect',
+      '读取一篇 Markdown 源稿，返回标题、摘要、品牌、平台配置、图片占位、渲染统计与发布前检查摘要。article 可传绝对路径、插件返回的 id 或 slug。只读，不写文件。',
+      {
+        properties: {
+          article: { type: 'string', description: '稿件路径、id 或 slug' },
+        },
+        required: ['article'],
+      },
+      async ({ article }) => {
+        const config = loadConfig()
+        const filePath = resolveForAgent(article, config)
+        const build = buildArticle({ filePath, config })
+        return {
+          ok: true,
+          title: build.article.title,
+          slug: build.article.slug,
+          path: build.article.path,
+          author: build.article.author,
+          brand: build.brand.name,
+          legacySource: build.article.legacy,
+          images: build.article.images,
+          platforms: build.article.platforms,
+          stats: build.stats,
+          checks: summarizeChecks(build.checks),
+        }
+      }
+    ),
+    tool(
+      'relaydesk_check',
+      '对一篇 Markdown 源稿执行发布前检查：列表/代码块渲染结构、公众号标题摘要长度、品牌禁用词与署名、CSDN 标签摘要、B站标题、图片/封面/视频/字幕素材是否齐全。只读，不写文件。',
+      {
+        properties: {
+          article: { type: 'string', description: '稿件路径、id 或 slug' },
+        },
+        required: ['article'],
+      },
+      async ({ article }) => {
+        const config = loadConfig()
+        const filePath = resolveForAgent(article, config)
+        const build = buildArticle({ filePath, config })
+        return { ok: build.checks.ok, title: build.article.title, slug: build.article.slug, checks: build.checks }
+      }
+    ),
+    tool(
+      'relaydesk_render',
+      '把一篇 Markdown 源稿渲染为公众号内联样式 HTML、CSDN Markdown、B站发布文案，并把 6 个发布文档写到本地 exports 目录（不会发布到任何平台）。返回检查摘要与预览片段。',
+      {
+        properties: {
+          article: { type: 'string', description: '稿件路径、id 或 slug' },
+          platform: { type: 'string', enum: ['wechat', 'csdn', 'bilibili'], description: '要返回的预览平台，默认 wechat' },
+        },
+        required: ['article'],
+      },
+      async ({ article, platform }) => {
+        const config = loadConfig()
+        const filePath = resolveForAgent(article, config)
+        const build = buildArticle({ filePath, config })
+        const outDir = join(exportsDir(), build.article.slug)
+        const written = writeBuildDocuments(build, outDir)
+        markGenerated(build.article, ['wechat', 'csdn', 'bilibili'], { note: 'agent-render' })
+        const p = ['wechat', 'csdn', 'bilibili'].includes(platform) ? platform : 'wechat'
+        const rawPreview = p === 'wechat' ? build.previewHtml : build.docs[build.names[p === 'csdn' ? 'csdnMd' : 'bilibiliMd']]
+        const limit = 4000
+        return {
+          ok: true,
+          title: build.article.title,
+          slug: build.article.slug,
+          platform: p,
+          stats: build.stats,
+          checks: summarizeChecks(build.checks),
+          files: build.names,
+          outputDir: outDir,
+          writtenFiles: written.map((file) => file.split(/[\\/]/).pop()),
+          preview: rawPreview.slice(0, limit),
+          previewTruncated: rawPreview.length > limit,
+        }
+      }
+    ),
+    tool(
+      'relaydesk_export',
+      '把一篇 Markdown 源稿连同引用素材导出为本地发布包 ZIP（文档 + 素材 + 视频 + 字幕 + publish.json），返回 ZIP 路径、大小与检查摘要。只写本地，不发布到任何平台。',
+      {
+        properties: {
+          article: { type: 'string', description: '稿件路径、id 或 slug' },
+        },
+        required: ['article'],
+      },
+      async ({ article }) => {
+        const config = loadConfig()
+        const filePath = resolveForAgent(article, config)
+        const result = exportPackage({ filePath, config })
+        markGenerated(result.article, ['wechat', 'csdn', 'bilibili'], { note: 'agent-export' })
+        return {
+          ok: true,
+          title: result.article.title,
+          slug: result.article.slug,
+          zipPath: result.zipPath,
+          zipName: result.zipName,
+          zipSize: result.zipSize,
+          outputDir: result.outputDir,
+          packageFiles: result.packageEntries.length,
+          checks: summarizeChecks(result.checks),
+        }
+      }
+    ),
+  ]
+}
+
+export function registerAgentTools(ctx) {
+  const registered = []
+  const attach = (tools) => {
+    if (!tools || typeof tools.register !== 'function') return
+    for (const definition of createAgentToolDefinitions()) {
+      try {
+        const dispose = tools.register(definition)
+        if (typeof dispose === 'function') registered.push(dispose)
+      } catch (error) {
+        console.warn(`[relaydesk] 注册工具 ${definition.name} 失败：`, error)
+      }
+    }
+  }
+
+  let tools = null
+  try {
+    if (typeof ctx.get === 'function') tools = ctx.get('tools') ?? null
+  } catch {
+    tools = null
+  }
+  if (tools) attach(tools)
+  else {
+    try {
+      ctx.inject(['tools?'], (inner) => {
+        const svc = inner.tools ?? (typeof inner.get === 'function' ? inner.get('tools') : null)
+        attach(svc)
+      })
+    } catch {
+      /* older host without tools service: sidebar and HTTP API still work */
+    }
+  }
+
+  if (typeof ctx.effect === 'function') {
+    ctx.effect(() => () => {
+      for (const dispose of registered.splice(0)) {
+        try {
+          dispose()
+        } catch {
+          /* ignore */
+        }
+      }
+    })
+  }
+}

@@ -1,0 +1,8 @@
+# dsh-plugin-relaydesk —— 发布台：右侧栏「本地内容发布」入口
+#
+# 一个 insert 行即可挂载。Host 半提供 /dsh-relaydesk/api 本地预览、检查、
+# 导出与发布记录；Client 半在右侧栏注册 relaydesk.publish tab，并在输入框
+# 工具行留一个入口按钮。
+- insert:
+    - id: dsh-relaydesk
+      name: 'dsh-plugin-relaydesk'
