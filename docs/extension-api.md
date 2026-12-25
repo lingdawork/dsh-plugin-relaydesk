@@ -102,6 +102,19 @@ GET /dsh-relaydesk/api?extensions=1
 
 快照只包含可序列化元数据，不暴露函数、密钥、License 文件内容或用户配置。
 
+## 官方商业版可用的核心入口
+
+除扩展注册外，官方商业版（`@lingda-ai/dsh-plugin-relaydesk-pro`）还可以导入 `dsh-plugin-relaydesk/core`，复用社区核心的解析、构建、检查、公众号草稿与导出能力：
+
+```js
+import {
+  loadConfig, saveConfig, listArticles, parseArticle,
+  buildArticle, exportPackage, createWechatDraft, WechatDraftError,
+} from 'dsh-plugin-relaydesk/core'
+```
+
+该入口面向官方伴随插件，随社区版一起维护；第三方若使用请锁定版本并在升级前跑自己的测试。商业功能仍应留在 Pro 包内，通过 `config.brands` / `config.wechat` 等既有配置注入，不修改社区仓库代码。
+
 ## 商业版接入建议
 
 1. `@lingda-ai/dsh-plugin-relaydesk-pro` 依赖社区版并导入 `dsh-plugin-relaydesk/extensions`。

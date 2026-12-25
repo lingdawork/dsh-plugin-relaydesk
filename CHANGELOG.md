@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.3.2 — 2026-12-25
+
+### Added
+
+- 核心入口：新增 `dsh-plugin-relaydesk/core` 导出（`src/core-api.js`），向官方商业版暴露窄接口的解析、构建、检查、配置、存储、公众号草稿、浏览器草稿与重试函数，避免商业版 fork 社区核心。
+- 文档：`docs/extension-api.md` 新增「官方商业版可用的核心入口」说明。
+- 测试：新增 `test/core-api.test.mjs`，验证 `./core` 导出函数与基础行为。
+
+### Changed
+
+- `package.json` 增加 `"./core": "./src/core-api.js"` 导出；社区版全部既有功能保持不变。
+
 ## v0.3.1 — 2026-12-25
 
 ### Added

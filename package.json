@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-relaydesk",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "RelayDesk: a publishing desk in the DSH right sidebar — one Markdown source, ready-to-paste WeChat HTML, CSDN/Bilibili browser-assisted drafts, optional WeChat draft API (draft only), preflight checks, retryable publish ledger and ZIP kits.",
   "author": "LingDaAi (lingda-ai)",
   "repository": {
@@ -16,6 +16,7 @@
   "exports": {
     ".": "./index.js",
     "./extensions": "./src/extensions.js",
+    "./core": "./src/core-api.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
