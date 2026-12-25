@@ -4,7 +4,7 @@
 >
 > DSH 右侧栏里的内容发布工作台：一份 Markdown 源稿，自动生成公众号可粘贴版、CSDN 长文、B站发布包、发布前检查与 ZIP 发布包；账号具备接口权限时，可把公众号草稿直接建到公众号后台（默认只建草稿，绝不自动发布）；CSDN / B站可生成浏览器辅助草稿页，逐项复制到官方编辑器，并记录尝试历史、失败原因与重试。
 
-`dsh-plugin-relaydesk` · v0.3.0 · Apache-2.0 · 本地优先 · 手动模式零账号 · 不自动群发
+`dsh-plugin-relaydesk` · v0.3.1 · Apache-2.0 · 本地优先 · 手动模式零账号 · 不自动群发
 
 ![RelayDesk v0.3：CSDN 浏览器辅助草稿面板](docs/assets/relaydesk-v03-csdn-panel.png)
 
