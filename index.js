@@ -17,6 +17,7 @@ import { registerAgentTools, createAgentToolDefinitions } from './src/agent-tool
 import { checkWechatCredentials, createWechatDraft, wechatCredentialStatus, WechatDraftError } from './src/wechat.js'
 import { prepareBrowserDraft, renderBrowserDraftPage, BrowserDraftError } from './src/browser-draft.js'
 import { retryPlatform, RetryError } from './src/retry.js'
+import { getExtensionSnapshot, runHook } from './src/extensions.js'
 
 const API_PREFIX = '/dsh-relaydesk/api'
 const MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -224,6 +225,10 @@ async function handleGet(ctx, req, res, url) {
     sendJson(res, 200, { ok: true, config: publicConfig(config), wechat, version: PLUGIN_VERSION })
     return
   }
+  if (q.get('extensions') === '1') {
+    sendJson(res, 200, { ok: true, ...getExtensionSnapshot(), version: PLUGIN_VERSION })
+    return
+  }
   if (q.get('wechat') === '1') {
     sendJson(res, 200, { ok: true, wechat: await wechatCredentialStatus(config, ctx), version: PLUGIN_VERSION })
     return
@@ -240,7 +245,9 @@ async function handleGet(ctx, req, res, url) {
   }
   try {
     const build = buildArticle({ filePath: resolved.filePath, config })
-    sendJson(res, 200, previewPayload(build, q.get('platform') || 'wechat'))
+    const platform = q.get('platform') || 'wechat'
+    await runHook('build:after', { article: build.article, build, config, platform, source: 'preview' }, { ctx })
+    sendJson(res, 200, previewPayload(build, platform))
   } catch (error) {
     sendJson(res, 500, { ok: false, error: 'build-failed', detail: String(error?.message || error) })
   }
@@ -371,6 +378,7 @@ async function handlePost(ctx, req, res, url) {
   if (action === 'render') {
     try {
       const build = buildArticle({ filePath: resolved.filePath, config })
+      await runHook('build:after', { article: build.article, build, config, platform: body.platform || 'wechat', source: 'render' }, { ctx })
       const outDir = join(exportsDir(), build.article.slug)
       const written = writeBuildDocuments(build, outDir)
       markGenerated(build.article, ['wechat', 'csdn', 'bilibili'], { note: 'local-render' })

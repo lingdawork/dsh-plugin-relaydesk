@@ -472,6 +472,8 @@ dsh-plugin-relaydesk/
 - [`docs/v0.2-验收记录.md`](docs/v0.2-验收记录.md)：公众号草稿全链路（权限自检 → 封面上传 → 正文图上传 → 草稿创建 → 回查 → 幂等复用 → 发布记录）在真实 DSH 面板 + 协议兼容 mock 微信服务端到端通过。
 - [`docs/v0.3-验收记录.md`](docs/v0.3-验收记录.md)：CSDN/B站浏览器辅助草稿、台账汇总与 CSV、失败重试的自动化/API/CLI 验收，以及真实 DSH 0.3.0-rc.2 面板 + Playwright Chromium 的端到端验收结果与 8 张 README 截图。
 - [`docs/开源与商业版本方案.md`](docs/开源与商业版本方案.md)：RelayDesk 开源版与商业版（Pro / Team / Enterprise）的边界、授权、分发、定价与落地路线。
+- [`docs/extension-api.md`](docs/extension-api.md)：社区核心导出的扩展 API（`dsh-plugin-relaydesk/extensions`）、`build:after` 钩子与商业版接入约定。
+- [`TRADEMARK.md`](TRADEMARK.md)：RelayDesk / 灵搭品牌使用与 fork 命名边界；[`CONTRIBUTING.md`](CONTRIBUTING.md) 说明 DCO 贡献流程。
 
 ## License
 

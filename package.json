@@ -15,6 +15,7 @@
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
+    "./extensions": "./src/extensions.js",
     "./client": "./client.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
@@ -34,6 +35,8 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "TRADEMARK.md",
+    "CONTRIBUTING.md",
     "docs",
     "test"
   ],

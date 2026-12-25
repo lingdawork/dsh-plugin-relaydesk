@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- 扩展 API v1：新增 `dsh-plugin-relaydesk/extensions` 导出（`src/extensions.js`），提供 `registerExtension` / `runHook` / `getExtensionSnapshot` 与 `build:after` 钩子；扩展失败隔离，注册表通过 `Symbol.for` 在进程内共享。
+- Host API：新增 `GET /dsh-relaydesk/api?extensions=1` 只读扩展快照；预览与渲染在构建完成后触发 `build:after` 钩子。
+- 文档：新增 `TRADEMARK.md`、`CONTRIBUTING.md`（DCO）与 `docs/extension-api.md`；README 补充入口。
+- 测试：新增 `test/extensions.test.mjs`，覆盖清单校验、重复/升级、钩子顺序与失败隔离、快照接口及预览/渲染触发。
+
 ## v0.3.0 — 2026-12-25
 
 ### Added
