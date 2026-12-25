@@ -249,6 +249,11 @@ window.__ModuleLoader__.load({
           }
         }
 
+        function clearTransient() {
+          setNotice('')
+          setError('')
+        }
+
         async function loadArticles(preferId) {
           setError('')
           try {
@@ -463,7 +468,7 @@ window.__ModuleLoader__.load({
         async function handleWechatCheck() {
           if (busy) return
           setBusy('wechat-check')
-          setError('')
+          clearTransient()
           setWechatResult(null)
           try {
             const res = await postJson('/wechat/check', {})
@@ -471,6 +476,7 @@ window.__ModuleLoader__.load({
             showNotice(res.ok ? '公众号接口权限自检通过' : '公众号接口权限自检未通过', 3000)
           } catch (err) {
             const hint = err && err.hint ? ` ${err.hint}` : ''
+            setNotice('')
             setError(`${err && err.message ? err.message : err}${hint}`)
           } finally {
             setBusy('')
@@ -481,7 +487,7 @@ window.__ModuleLoader__.load({
           if (!selected || busy) return
           const mode = confirmAction === 'retry' ? 'retry' : 'draft'
           setBusy('wechat-draft')
-          setError('')
+          clearTransient()
           try {
             const body = mode === 'retry'
               ? { article: selected, platform: 'wechat', confirm: true }
@@ -499,6 +505,7 @@ window.__ModuleLoader__.load({
             setWechatConfirm(false)
             setConfirmAction('draft')
             const hint = err && err.hint ? ` ${err.hint}` : ''
+            setNotice('')
             setError(`${err && err.message ? err.message : err}${hint}`)
             const st = err && err.data && err.data.state
             if (st) setData((prev) => (prev ? Object.assign({}, prev, { state: st }) : prev))
@@ -524,7 +531,7 @@ window.__ModuleLoader__.load({
             tab = null
           }
           setBusy('browser-' + target)
-          setError('')
+          clearTransient()
           try {
             const res = await postJson('/browser-draft', { article: selected, platform: target })
             if (res.state) setData((prev) => (prev ? Object.assign({}, prev, { state: res.state }) : prev))
@@ -546,6 +553,7 @@ window.__ModuleLoader__.load({
               try { tab.close() } catch { /* ignore */ }
             }
             const hint = err && err.hint ? ` ${err.hint}` : ''
+            setNotice('')
             setError(`${err && err.message ? err.message : err}${hint}`)
             const st = err && err.data && err.data.state
             if (st) setData((prev) => (prev ? Object.assign({}, prev, { state: st }) : prev))
@@ -572,7 +580,7 @@ window.__ModuleLoader__.load({
         async function retryBrowserPlatform(plat) {
           if (!selected || busy) return
           setBusy('retry-' + plat)
-          setError('')
+          clearTransient()
           try {
             const res = await postJson('/retry', { article: selected, platform: plat })
             if (res.state) setData((prev) => (prev ? Object.assign({}, prev, { state: res.state }) : prev))
@@ -580,6 +588,7 @@ window.__ModuleLoader__.load({
             if (res.pageUrl) window.open(res.pageUrl, '_blank', 'noopener')
           } catch (err) {
             const hint = err && err.hint ? ` ${err.hint}` : ''
+            setNotice('')
             setError(`${err && err.message ? err.message : err}${hint}`)
             const st = err && err.data && err.data.state
             if (st) setData((prev) => (prev ? Object.assign({}, prev, { state: st }) : prev))
@@ -601,7 +610,7 @@ window.__ModuleLoader__.load({
           }
           const key = `record-retry-${rec.slug}-${plat}`
           setBusy(key)
-          setError('')
+          clearTransient()
           try {
             const res = await postJson('/retry', {
               article: rec.path || rec.slug,
@@ -614,6 +623,7 @@ window.__ModuleLoader__.load({
             if (res.pageUrl) window.open(res.pageUrl, '_blank', 'noopener')
           } catch (err) {
             const hint = err && err.hint ? ` ${err.hint}` : ''
+            setNotice('')
             setError(`${err && err.message ? err.message : err}${hint}`)
             await loadRecords()
           } finally {
@@ -691,12 +701,12 @@ window.__ModuleLoader__.load({
           { className: 'rld-tabs' },
           h(
             'button',
-            { type: 'button', className: 'rld-tab', 'data-on': view === 'desk' ? '1' : '0', onClick: () => setView('desk') },
+            { type: 'button', className: 'rld-tab', 'data-on': view === 'desk' ? '1' : '0', onClick: () => { clearTransient(); setView('desk') } },
             '发布工作台'
           ),
           h(
             'button',
-            { type: 'button', className: 'rld-tab', 'data-on': view === 'records' ? '1' : '0', onClick: () => setView('records') },
+            { type: 'button', className: 'rld-tab', 'data-on': view === 'records' ? '1' : '0', onClick: () => { clearTransient(); setView('records') } },
             '发布记录'
           )
         )
@@ -1312,7 +1322,12 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     className: 'rld-tab',
                     'data-on': platform === key ? '1' : '0',
-                    onClick: () => setPlatform(key),
+                    onClick: () => {
+                      clearTransient()
+                      setWechatResult(null)
+                      setWechatConfirm(false)
+                      setPlatform(key)
+                    },
                   },
                   h('span', { className: 'rld-dot', 'data-s': (states[key] && states[key].status) || 'idle' }),
                   PLATFORM_LABEL[key]

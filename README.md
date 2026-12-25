@@ -6,7 +6,7 @@
 
 `dsh-plugin-relaydesk` · v0.3.0 · Apache-2.0 · 本地优先 · 手动模式零账号 · 不自动群发
 
-![RelayDesk 公众号草稿面板](docs/assets/relaydesk-v02-draft.png)
+![RelayDesk v0.3：CSDN 浏览器辅助草稿面板](docs/assets/relaydesk-v03-csdn-panel.png)
 
 ## 为什么做
 
@@ -62,6 +62,11 @@ Markdown 源稿（frontmatter / 旧版发布稿）
 - **不接触账号**：不读取 Cookie、不登录、不模拟点击、不调用 CSDN/B站发布接口；发布始终由用户在官方编辑器人工确认。
 - **状态留痕**：准备成功记为 `draft_ready` 并保存 `browserDraft` 对象；预检失败记为 `failed` 且 `retryable=true`。
 
+![CSDN 浏览器草稿复制页：逐项复制标题、摘要、标签、封面与正文，再打开官方编辑器](docs/assets/relaydesk-v03-csdn-page.png)
+
+![B站 浏览器草稿复制页：标题候选、简介、标签、置顶评论、动态文案与上传清单](docs/assets/relaydesk-v03-bilibili-page.png)
+
+
 ### 台账增强与失败重试（v0.3 新增）
 
 - **尝试历史**：每个平台状态新增 `attemptCount`、`lastAttemptAt`、`lastAttemptOk`、`lastError`、`lastErrorCode`、`retryable` 与最近 10 条 `history`；每次准备/创建/重试都会写入 `runs.jsonl`。
@@ -71,6 +76,17 @@ Markdown 源稿（frontmatter / 旧版发布稿）
   - 仅 `failed` 状态可重试，其余返回 409 `not-failed`；
   - 公众号重试必须再次显式确认（`confirm=true`），仍只建草稿、不发布；`48001` 等权限问题标记为不可重试并提示先处理权限；
   - CSDN / B站重试会重新执行预检并刷新浏览器辅助草稿。
+
+![CSDN 预检失败：缺失封面时记录失败原因，修复后可一键重试](docs/assets/relaydesk-v03-csdn-failed.png)
+
+![公众号草稿创建失败（mock 45009）：保留最近错误与重试入口，不残留旧成功提示](docs/assets/relaydesk-v03-wechat-failed.png)
+
+![公众号草稿重试成功：人工确认后重新创建并回查通过，仍只建草稿不发布](docs/assets/relaydesk-v03-wechat-retry-ok.png)
+
+![发布记录页失败筛选：显示失败平台、最近错误、尝试次数与记录级重试按钮](docs/assets/relaydesk-v03-records-failed.png)
+
+![发布台账 v0.3：汇总文章/草稿/失败/尝试次数，支持筛选、CSV 导出与草稿页入口](docs/assets/relaydesk-v03-records.png)
+
 
 ### 不做什么
 
@@ -386,9 +402,13 @@ relaydesk ledger --out ./relaydesk-ledger.csv
 cd dsh-plugin-relaydesk
 npm install
 npm test
+
+# DSH 面板端到端自动化验收（复用当前 DSH_HOME，自动备份/恢复 RelayDesk 配置）
+# 可用环境变量：DSH_ROOT、PLAYWRIGHT_MODULE、PLAYWRIGHT_CHROMIUM、E2E_OUT
+npm run e2e:dsh
 ```
 
-当前 **35 项自动化测试：34 通过、1 跳过（历史塔台 0.12.19 样稿文件不存在）、0 失败**，覆盖：
+当前 **35 项单元/API/CLI 测试：34 通过、1 跳过（历史塔台 0.12.19 样稿文件不存在）、0 失败**，另有 **1 条 DSH 面板端到端自动化链路**全部通过，覆盖：：34 通过、1 跳过（历史塔台 0.12.19 样稿文件不存在）、0 失败**，覆盖：
 
 - frontmatter 解析、平台覆盖合并、旧版发布稿解析；
 - 公众号 HTML 内联样式、列表/嵌套列表/代码块/表格/图片位、上传图 URL 替换；
@@ -399,6 +419,7 @@ npm test
 - 浏览器辅助草稿：CSDN/B站字段拆解、复制页渲染、HTML 转义防注入、同内容复用、预检失败记录 `failed + retryable`、非法平台拒绝；
 - 台账增强与重试：尝试次数/历史、汇总口径、CSV 导出、仅失败可重试、CSDN/B站重试、公众号重试必须确认、mock 下失败→重试成功且不调用发布接口；
 - v0.3 API：浏览器草稿页、准备草稿、非法平台 400、非失败重试 409、失败后重试 200、records 汇总、CSV 下载；
+- v0.3 DSH 面板 E2E（`scripts/e2e-dsh.mjs`）：真实 DSH 0.3.0-rc.2 + Playwright Chromium + 协议兼容 mock 微信服务，覆盖 CSDN/B站浏览器草稿与剪贴板复制、CSDN 预检失败与面板重试、公众号自检→45009 失败→人工确认重试、B站失败→记录页筛选与重试、CSV 下载、落盘尝试次数与「绝不调用发布接口」断言，并自动生成 README 截图；
 - 塔台 0.12.19 真实旧版源稿回归（文件存在时）；
 - 公众号协议兼容 mock 服务：凭证解析、权限自检、错误码映射（40125/40164/48001）、封面/正文图 multipart 上传、`draft/add`、`draft/get` 回查、回查失败、GIF 预检、幂等复用与内容变更、绝不调用发布接口。
 
@@ -428,7 +449,10 @@ dsh-plugin-relaydesk/
 │   ├── ledger-retry.test.mjs   # 台账与失败重试测试
 │   ├── v03-api.test.mjs        # v0.3 API 端到端测试
 │   └── wechat.test.mjs         # 草稿适配器与安全边界测试
-├── docs/                    # v0.1 / v0.2 / v0.3 验收记录与截图
+├── scripts/
+│   ├── run-tests.mjs           # 自动化测试运行器
+│   └── e2e-dsh.mjs             # DSH 面板端到端验收 + README 截图生成
+├── docs/                    # v0.1 / v0.2 / v0.3 验收记录、截图与商业方案
 └── locale/                  # zh/en 元数据
 ```
 
@@ -446,7 +470,8 @@ dsh-plugin-relaydesk/
 
 - [`docs/v0.1-验收记录.md`](docs/v0.1-验收记录.md)：塔台 0.12.19 跑通，25 个列表项 / 7 个列表 / 29 个段落 / 4 个图片位。
 - [`docs/v0.2-验收记录.md`](docs/v0.2-验收记录.md)：公众号草稿全链路（权限自检 → 封面上传 → 正文图上传 → 草稿创建 → 回查 → 幂等复用 → 发布记录）在真实 DSH 面板 + 协议兼容 mock 微信服务端到端通过。
-- [`docs/v0.3-验收记录.md`](docs/v0.3-验收记录.md)：CSDN/B站浏览器辅助草稿、台账汇总与 CSV、失败重试的自动化/API/CLI 验收。
+- [`docs/v0.3-验收记录.md`](docs/v0.3-验收记录.md)：CSDN/B站浏览器辅助草稿、台账汇总与 CSV、失败重试的自动化/API/CLI 验收，以及真实 DSH 0.3.0-rc.2 面板 + Playwright Chromium 的端到端验收结果与 8 张 README 截图。
+- [`docs/开源与商业版本方案.md`](docs/开源与商业版本方案.md)：RelayDesk 开源版与商业版（Pro / Team / Enterprise）的边界、授权、分发、定价与落地路线。
 
 ## License
 

@@ -12,6 +12,8 @@
 - CLI：`relaydesk browser-draft`、`relaydesk retry`、`relaydesk records`、`relaydesk ledger`。
 - Agent 工具：新增 `relaydesk_browser_draft`、`relaydesk_retry`（共 9 个）。
 - 测试：新增 `test/browser-draft.test.mjs`、`test/ledger-retry.test.mjs`、`test/v03-api.test.mjs`，扩展 `test/agent-tools.test.mjs`；总计 35 项（34 通过、1 跳过、0 失败）。
+- 端到端验收：新增 `scripts/e2e-dsh.mjs`（`npm run e2e:dsh`），真实 DSH 0.3.0-rc.2 + Playwright Chromium + 协议兼容 mock 微信服务，覆盖 CSDN/B站浏览器草稿、剪贴板复制、预检失败与面板重试、公众号 45009 失败与确认重试、记录页筛选与重试、CSV 下载及发布接口零调用断言；自动生成 8 张 README 截图。
+- 文档：新增 `docs/开源与商业版本方案.md`（Open Core + Pro/Team/Enterprise 边界、授权、定价、路线图与风险）。
 
 ### Changed
 
@@ -24,10 +26,14 @@
 - 浏览器辅助草稿只生成本地 HTML 并打开官方编辑器地址；不读取 Cookie、不登录账号、不调用 CSDN/B站发布接口。
 - 重试公众号草稿仍要求显式确认，所有草稿路径均不调用发布/群发接口。
 
+### Fixed
+
+- 面板操作失败或切换平台/视图时，清空上一次绿色成功提示，避免与红色错误提示同时出现；补充 DSH E2E 断言防回归。
+
 ### Docs
 
-- README 更新到 v0.3（功能、使用步骤、CLI、Agent 工具、API、安全边界、测试覆盖、路线图）。
-- 新增 `docs/v0.3-验收记录.md`。
+- README 更新到 v0.3（功能、使用步骤、CLI、Agent 工具、API、安全边界、测试覆盖、路线图），并嵌入 8 张 v0.3 实机截图。
+- 新增 `docs/v0.3-验收记录.md`、`docs/开源与商业版本方案.md`。
 
 ## v0.2.0 — 2026-12-24
 
