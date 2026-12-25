@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-relaydesk",
-  "version": "0.2.0",
-  "description": "RelayDesk: a publishing desk in the DSH right sidebar — one Markdown source, ready-to-paste WeChat HTML, CSDN/Bilibili release kits, optional WeChat draft API (draft only), preflight checks and a local publish ledger.",
+  "version": "0.3.0",
+  "description": "RelayDesk: a publishing desk in the DSH right sidebar — one Markdown source, ready-to-paste WeChat HTML, CSDN/Bilibili browser-assisted drafts, optional WeChat draft API (draft only), preflight checks, retryable publish ledger and ZIP kits.",
   "author": "LingDaAi (lingda-ai)",
   "repository": {
     "type": "git",
@@ -49,7 +49,10 @@
     "publishing",
     "content-ops",
     "local-first",
-    "wechat-draft"
+    "wechat-draft",
+    "csdn",
+    "bilibili",
+    "browser-draft"
   ],
   "license": "Apache-2.0",
   "publishConfig": {
@@ -78,7 +81,7 @@
       "category": "workflow",
       "summary": {
         "en": "Local publishing desk for DSH: one Markdown draft becomes a ready-to-paste WeChat article, CSDN and Bilibili release kits, with preflight checks and a publish ledger.",
-        "zh": "DSH 右侧栏的本地发布台：一份 Markdown 源稿生成公众号可粘贴版、CSDN/B站发布包，附带发布前检查与发布记录。"
+        "zh": "DSH 右侧栏的本地发布台：一份 Markdown 源稿生成公众号可粘贴版、CSDN/B站发布包与浏览器辅助草稿，支持公众号草稿 API、失败重试与发布台账。"
       },
       "capabilities": [
         "local-endpoint",

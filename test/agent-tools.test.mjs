@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeWorkspace } from './helpers.mjs'
@@ -10,13 +10,15 @@ process.env.RELAYDESK_DATA_DIR = join(process.env.DSH_HOME, 'relaydesk')
 
 const { saveConfig, loadConfig } = await import('../src/config.js')
 const { createAgentToolDefinitions, registerAgentTools } = await import('../src/agent-tools.js')
+const { updatePlatformState } = await import('../src/store.js')
+const { parseArticle } = await import('../src/parser.js')
 
 test('agent tools register and execute inspect/check/render/export', async () => {
   const dir = makeWorkspace()
   saveConfig(Object.assign(loadConfig(), { roots: [dir] }))
   const definitions = createAgentToolDefinitions()
   const byName = Object.fromEntries(definitions.map((tool) => [tool.name, tool]))
-  for (const name of ['relaydesk_list', 'relaydesk_inspect', 'relaydesk_check', 'relaydesk_render', 'relaydesk_export', 'relaydesk_wechat_check', 'relaydesk_wechat_draft']) {
+  for (const name of ['relaydesk_list', 'relaydesk_inspect', 'relaydesk_check', 'relaydesk_render', 'relaydesk_export', 'relaydesk_browser_draft', 'relaydesk_retry', 'relaydesk_wechat_check', 'relaydesk_wechat_draft']) {
     assert.ok(byName[name], `missing tool ${name}`)
     assert.equal(byName[name].parameters.type, 'object')
     assert.equal(byName[name].output.schema.type, 'string')
@@ -47,11 +49,26 @@ test('agent tools register and execute inspect/check/render/export', async () =>
   assert.ok(exported.zipSize > 1000)
   assert.ok(exported.zipPath.endsWith('.zip'))
 
+  const browserDraft = JSON.parse(await byName.relaydesk_browser_draft.execute({ article: 'test-article', platform: 'csdn' }))
+  assert.equal(browserDraft.ok, true)
+  assert.equal(browserDraft.platform, 'csdn')
+  assert.ok(browserDraft.draftId.startsWith('browser-csdn-'))
+  assert.ok(browserDraft.pagePath.endsWith('.html'))
+  assert.equal(existsSync(browserDraft.pagePath), true)
+  assert.equal(browserDraft.state.status, 'draft_ready')
+
+  const article = parseArticle(join(dir, 'article.md'))
+  updatePlatformState(article, 'bilibili', { status: 'failed', lastError: '模拟失败', retryable: true })
+  const retried = JSON.parse(await byName.relaydesk_retry.execute({ article: 'test-article', platform: 'bilibili' }))
+  assert.equal(retried.ok, true)
+  assert.equal(retried.retried, true)
+  assert.equal(retried.state.status, 'draft_ready')
+
   // Verify registration path against a mock tools registry
   const registered = []
   registerAgentTools({
     get: (name) => (name === 'tools' ? { register: (def) => { registered.push(def.name); return () => {} } } : null),
     effect: () => {},
   })
-  assert.equal(registered.length, 7)
+  assert.equal(registered.length, 9)
 })

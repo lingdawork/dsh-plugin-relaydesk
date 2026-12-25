@@ -4,6 +4,8 @@ import { listArticles, resolveArticleInput, parseArticle } from './parser.js'
 import { buildArticle, exportPackage, writeBuildDocuments } from './build.js'
 import { markGenerated, platformStates } from './store.js'
 import { checkWechatCredentials, createWechatDraft, WechatDraftError } from './wechat.js'
+import { prepareBrowserDraft, writeBrowserDraftPage, BrowserDraftError } from './browser-draft.js'
+import { retryPlatform, RetryError } from './retry.js'
 
 function resolveForAgent(input, config) {
   const raw = String(input || '').trim()
@@ -169,6 +171,84 @@ export function createAgentToolDefinitions(ctx = null) {
           outputDir: result.outputDir,
           packageFiles: result.packageEntries.length,
           checks: summarizeChecks(result.checks),
+        }
+      }
+    ),
+    tool(
+      'relaydesk_browser_draft',
+      '为 CSDN 或 B站生成浏览器辅助草稿：写出一份本地独立草稿页（逐项复制标题、摘要、标签、正文/简介），并记录为草稿状态。不登录平台、不保存 Cookie、不发布任何内容。',
+      {
+        properties: {
+          article: { type: 'string', description: '稿件路径、id 或 slug' },
+          platform: { type: 'string', enum: ['csdn', 'bilibili'], description: '目标平台：csdn 或 bilibili' },
+        },
+        required: ['article', 'platform'],
+      },
+      async ({ article, platform }) => {
+        const config = loadConfig()
+        const filePath = resolveForAgent(article, config)
+        try {
+          const result = prepareBrowserDraft({ filePath, config, platform })
+          const page = writeBrowserDraftPage({ filePath, config, platform })
+          return {
+            ok: true,
+            platform: result.platform,
+            title: result.title,
+            draftId: result.draftId,
+            pagePath: page.filePath,
+            pageUrl: result.pageUrl,
+            editorUrl: result.editorUrl,
+            contentHash: result.contentHash,
+            reused: result.reused,
+            state: result.state,
+          }
+        } catch (error) {
+          if (error instanceof BrowserDraftError) {
+            return Object.assign({}, error.toJSON(), { state: platformStates(parseArticle(filePath, { config })) })
+          }
+          return { ok: false, error: 'browser-draft-failed', detail: String(error?.message || error) }
+        }
+      }
+    ),
+    tool(
+      'relaydesk_retry',
+      '重试失败状态的平台任务：CSDN/B站会重新准备浏览器辅助草稿；公众号会重新创建草稿并回查（必须由用户明确确认后才能传 confirm=true）。只重试失败任务，不发布、不群发。',
+      {
+        properties: {
+          article: { type: 'string', description: '稿件路径、id 或 slug' },
+          platform: { type: 'string', enum: ['wechat', 'csdn', 'bilibili'], description: '要重试的平台' },
+          confirm: { type: 'boolean', description: '重试公众号草稿时必须为 true，且需用户明确确认' },
+        },
+        required: ['article', 'platform'],
+      },
+      async ({ article, platform, confirm }) => {
+        const config = loadConfig()
+        const filePath = resolveForAgent(article, config)
+        try {
+          const result = await retryPlatform({
+            filePath,
+            config,
+            ctx,
+            platform,
+            confirm: confirm === true,
+          })
+          return {
+            ok: true,
+            retried: true,
+            platform: result.platform || platform,
+            title: result.title,
+            draftId: result.draftId || '',
+            reused: result.reused === true,
+            verified: result.verified === true,
+            pageUrl: result.pageUrl || '',
+            editorUrl: result.editorUrl || '',
+            state: result.state,
+          }
+        } catch (error) {
+          if (error instanceof RetryError || error instanceof WechatDraftError || error instanceof BrowserDraftError) {
+            return Object.assign({}, error.toJSON(), { state: platformStates(parseArticle(filePath, { config })) })
+          }
+          return { ok: false, error: 'retry-failed', detail: String(error?.message || error) }
         }
       }
     ),

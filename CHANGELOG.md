@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.3.0 — 2026-12-25
+
+### Added
+
+- CSDN / B站浏览器辅助草稿：`src/browser-draft.js`，预检通过后拆解平台字段（CSDN 标题/摘要/标签/分类/封面/正文；B站标题候选/简介/标签/置顶评论/动态/上传清单），生成 `browser-csdn-<hash8>` / `browser-bilibili-<hash8>` 草稿标识与内容 hash。
+- 自包含浏览器草稿复制页：`GET /dsh-relaydesk/api/browser-draft`，每个字段独立复制按钮、打开官方编辑器按钮、人工发布步骤；字段全部 HTML 转义，无外链脚本。
+- 发布台账增强：平台状态新增 `attemptCount`、`lastAttemptAt`、`lastAttemptOk`、`lastError`、`lastErrorCode`、`retryable`、`history`（最近 10 条）与 `publishedAt`；新增台账汇总与带 BOM 的 CSV 导出（`GET /ledger.csv`）。
+- 失败重试：`src/retry.js` 与 `POST /retry`；仅 `failed` 状态可重试。公众号必须 `confirm=true` 且仍只建草稿；CSDN / B站重新执行预检并刷新浏览器辅助草稿。
+- 右侧栏 v0.3：CSDN / B站浏览器辅助草稿卡片；公众号失败原因与「重试创建草稿」；发布记录页支持汇总、状态筛选、尝试次数、最近错误、重试与导出 CSV。
+- CLI：`relaydesk browser-draft`、`relaydesk retry`、`relaydesk records`、`relaydesk ledger`。
+- Agent 工具：新增 `relaydesk_browser_draft`、`relaydesk_retry`（共 9 个）。
+- 测试：新增 `test/browser-draft.test.mjs`、`test/ledger-retry.test.mjs`、`test/v03-api.test.mjs`，扩展 `test/agent-tools.test.mjs`；总计 35 项（34 通过、1 跳过、0 失败）。
+
+### Changed
+
+- 全量版本与界面标识升至 `v0.3`；`package.json` 描述与关键词加入 CSDN/B站浏览器辅助草稿、失败重试与发布台账。
+- `src/platforms.js` 抽出 `buildCsdnDraftFields` / `buildBilibiliDraftFields` 供浏览器草稿复用，既有发布文档输出保持兼容。
+- 公众号草稿创建与复用路径接入尝试历史；`/record` 标记已发布时清空最近错误与可重试标记；预检失败信息同时包含检查项标题与明细。
+
+### Security
+
+- 浏览器辅助草稿只生成本地 HTML 并打开官方编辑器地址；不读取 Cookie、不登录账号、不调用 CSDN/B站发布接口。
+- 重试公众号草稿仍要求显式确认，所有草稿路径均不调用发布/群发接口。
+
+### Docs
+
+- README 更新到 v0.3（功能、使用步骤、CLI、Agent 工具、API、安全边界、测试覆盖、路线图）。
+- 新增 `docs/v0.3-验收记录.md`。
+
 ## v0.2.0 — 2026-12-24
 
 ### Added

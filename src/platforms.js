@@ -108,47 +108,80 @@ export function renderStandaloneWechatHtml({ article, bodyHtml, theme, generated
 `
 }
 
+export function buildCsdnDraftFields(article) {
+  const cfg = article.platforms.csdn || {}
+  return {
+    title: cfg.title || article.title,
+    summary: (cfg.summary || article.summary || '').replace(/\n+/g, ' '),
+    tags: (cfg.tags || []).join('、'),
+    tagsList: Array.isArray(cfg.tags) ? cfg.tags : [],
+    category: cfg.category || '',
+    cover: cfg.cover || '',
+    assetBaseUrl: cfg.asset_base_url || '',
+    body: renderCsdnBody(article.body, { assetBaseUrl: cfg.asset_base_url }),
+  }
+}
+
 export function generateCsdnMarkdown({ article }) {
-  const cfg = article.platforms.csdn
-  const body = renderCsdnBody(article.body, { assetBaseUrl: cfg.asset_base_url })
-  const tags = (cfg.tags || []).join('、') || '未设置'
+  const cfg = article.platforms.csdn || {}
+  const fields = buildCsdnDraftFields(article)
+  const tags = fields.tags || '未设置'
   const lines = [
     `# CSDN 发布稿 · ${article.title}`,
     '',
     `**作者**：${article.author || article.brand?.name || ''}${article.brand?.name ? `（公众号：${article.brand.name}）` : ''}`,
     '',
-    `**标题**：${cfg.title || article.title}`,
+    `**标题**：${fields.title}`,
     '',
     '**摘要**（≤120 字）：',
-    `> ${(cfg.summary || '').replace(/\n+/g, ' ') || '未填写摘要'}`,
+    `> ${fields.summary || '未填写摘要'}`,
     '',
     `**标签**：${tags}`,
     '',
-    `**分类专栏**：${cfg.category || '未设置（发布时选最贴近的专栏）'}`,
+    `**分类专栏**：${fields.category || '未设置（发布时选最贴近的专栏）'}`,
     '',
-    `**封面图**：${cfg.cover ? `上传 \`${cfg.cover}\`` : '未设置'}`,
+    `**封面图**：${fields.cover ? `上传 \`${fields.cover}\`` : '未设置'}`,
     '',
     '**发布选项**：原创；封面按 16:9 检查',
     '',
   ]
-  if (!cfg.asset_base_url && article.images.length > 0) {
+  if (!fields.assetBaseUrl && article.images.length > 0) {
     lines.push('> 图片说明：正文图片保留相对路径；在 CSDN 编辑器中上传同位置图片，或配置 `asset_base_url` 后重新生成外链。')
     lines.push('')
   }
-  lines.push('---', '', '## 正文（在 CSDN 编辑器切到 Markdown 模式后整篇粘贴）', '', body, '')
+  lines.push('---', '', '## 正文（在 CSDN 编辑器切到 Markdown 模式后整篇粘贴）', '', fields.body, '')
   return lines.join('\n')
 }
 
-export function generateBilibiliMarkdown({ article }) {
-  const cfg = article.platforms.bilibili
-  const tags = (cfg.tags || []).join('、') || '未设置'
-  const cover = cfg.cover ? `\`${cfg.cover}\`` : '未设置'
-  const video = cfg.video ? `\`${cfg.video}\`` : '未配置（发布时上传视频文件）'
-  const srt = cfg.srt ? `\`${cfg.srt}\`` : '未配置（可选）'
+export function buildBilibiliDraftFields(article) {
+  const cfg = article.platforms.bilibili || {}
   const pinned = cfg.pinned_comment || `这篇把「${article.title}」从问题到落地讲了一遍。相关链接和安装方式都在简介里，有问题直接在评论区问。`
   const dynamic =
     cfg.dynamic ||
     `${article.title}\n\n${(cfg.desc || article.summary || '').replace(/\n+/g, ' ')}\n\n${article.canonical || ''}`.trim()
+  return {
+    titles: [cfg.title || article.title, article.title],
+    desc: (cfg.desc || article.summary || '').trim(),
+    tags: (cfg.tags || []).join('、'),
+    tagsList: Array.isArray(cfg.tags) ? cfg.tags : [],
+    pinnedComment: pinned,
+    dynamic,
+    cover: cfg.cover || '',
+    video: cfg.video || '',
+    srt: cfg.srt || '',
+    partition: cfg.partition || '科技 → 计算机技术（按账号实际分区为准）',
+    canonical: article.canonical || '',
+    author: article.author || article.brand?.signature || '',
+  }
+}
+
+export function generateBilibiliMarkdown({ article }) {
+  const cfg = article.platforms.bilibili || {}
+  const fields = buildBilibiliDraftFields(article)
+  const tags = fields.tags || '未设置'
+  const cover = fields.cover ? `\`${fields.cover}\`` : '未设置'
+  const video = fields.video ? `\`${fields.video}\`` : '未配置（发布时上传视频文件）'
+  const srt = fields.srt ? `\`${fields.srt}\`` : '未配置（可选）'
   const lines = [
     `# B站发布稿 · ${article.title}`,
     '',
@@ -157,7 +190,7 @@ export function generateBilibiliMarkdown({ article }) {
     `**上传视频（主用）**：${video}`,
     `**外挂字幕**：${srt}`,
     `**封面**：${cover}`,
-    `**分区**：${cfg.partition || '科技 → 计算机技术（按账号实际分区为准）'}`,
+    `**分区**：${fields.partition}`,
     '**创作声明**：自制',
     '**类型**：视频投稿；发布后可再发一条动态，并同步专栏长文',
     '',
@@ -165,19 +198,19 @@ export function generateBilibiliMarkdown({ article }) {
     '',
     '## 标题（≤80 字，选一个）',
     '',
-    `1. ${cfg.title || article.title}`,
-    `2. ${article.title}`,
+    `1. ${fields.titles[0]}`,
+    `2. ${fields.titles[1]}`,
     '',
     '## 简介（直接复制）',
     '',
     '```text',
-    (cfg.desc || article.summary || '').trim() || '未填写简介',
+    fields.desc || '未填写简介',
     '',
   ]
-  if (article.canonical) lines.push(`项目 / 原文：${article.canonical}`)
-  lines.push(`作者：${article.author || article.brand?.signature || ''}`)
-  lines.push('```', '', '## 标签', '', tags, '', '## 置顶评论', '', '```text', pinned, '```', '', '## 动态文案', '', '```text', dynamic, '```', '')
-  lines.push('## 发布前检查', '', `- [ ] 视频已上传：${cfg.video ? cfg.video : '待上传'}`, `- [ ] 封面已上传：${cfg.cover || '待上传'}`, `- [ ] 字幕已上传：${cfg.srt || '可选'}`, `- [ ] 标题、简介、标签已粘贴`, `- [ ] 分区已选择`, `- [ ] 发布后记录 BV 号 / 链接到发布台`, '')
+  if (fields.canonical) lines.push(`项目 / 原文：${fields.canonical}`)
+  lines.push(`作者：${fields.author}`)
+  lines.push('```', '', '## 标签', '', tags, '', '## 置顶评论', '', '```text', fields.pinnedComment, '```', '', '## 动态文案', '', '```text', fields.dynamic, '```', '')
+  lines.push('## 发布前检查', '', `- [ ] 视频已上传：${fields.video || '待上传'}`, `- [ ] 封面已上传：${fields.cover || '待上传'}`, `- [ ] 字幕已上传：${fields.srt || '可选'}`, `- [ ] 标题、简介、标签已粘贴`, `- [ ] 分区已选择`, `- [ ] 发布后记录 BV 号 / 链接到发布台`, '')
   return lines.join('\n')
 }
 

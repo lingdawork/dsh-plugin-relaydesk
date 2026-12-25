@@ -566,8 +566,13 @@ export function verifyDraft(data, expected) {
   return { ok: checks.every((item) => item.ok) && imageCountOk, checks, mismatches }
 }
 
-function draftPlatformState(article, patch) {
-  return updatePlatformState(article, 'wechat', patch)
+function draftPlatformState(article, patch, attempt = null) {
+  return updatePlatformState(article, 'wechat', patch, { attempt })
+}
+
+function retryableWechatFailure(code = '', wechatCode = 0) {
+  if (Number(wechatCode) === 48001 || String(code) === '48001') return false
+  return true
 }
 
 export async function createWechatDraft({
@@ -639,7 +644,7 @@ export async function createWechatDraft({
         note: '复用已有草稿（内容未变化）',
         lastError: '',
         lastErrorCode: '',
-      })
+      }, { action: 'wechat-draft', ok: true, code: 'reused', note: 'reused-existing-draft' })
       appendRun({ at: new Date().toISOString(), action: 'wechat-draft-reuse', article: article.slug, draftId: previous.draftId })
       return { ok: true, reused: true, title: payload.title, slug: article.slug, draftId: previous.draftId, verified: true, verify, state }
     } catch (error) {
@@ -718,6 +723,13 @@ export async function createWechatDraft({
         note: '草稿已创建但回查校验失败',
         lastError: verify.mismatches.join('；'),
         lastErrorCode: 'draft-verify-failed',
+      }, {
+        action: 'wechat-draft',
+        ok: false,
+        code: 'draft-verify-failed',
+        error: verify.mismatches.join('；'),
+        retryable: true,
+        note: 'created-draft-verify-failed',
       })
       appendRun({ at: new Date().toISOString(), action: 'wechat-draft-verify-failed', article: article.slug, draftId })
       throw new WechatDraftError('draft-verify-failed', `草稿已创建（${draftId}），但回查校验失败：${verify.mismatches.join('；')}`, {
@@ -737,7 +749,7 @@ export async function createWechatDraft({
       note: `公众号草稿已创建并回查通过（${draftId}）`,
       lastError: '',
       lastErrorCode: '',
-    })
+    }, { action: 'wechat-draft', ok: true, code: 'created', note: 'created-and-verified' })
     appendRun({
       at: new Date().toISOString(),
       action: 'wechat-draft',
@@ -770,6 +782,13 @@ export async function createWechatDraft({
           lastError: error.message,
           lastErrorCode: error.code,
           note: error.message,
+          retryable: retryableWechatFailure(error.code, error.wechatCode),
+        }, {
+          action: 'wechat-draft',
+          ok: false,
+          code: error.code || 'wechat-draft-failed',
+          error: error.message,
+          retryable: retryableWechatFailure(error.code, error.wechatCode),
         })
         appendRun({ at: new Date().toISOString(), action: 'wechat-draft-failed', article: article.slug, code: error.code, error: error.message.slice(0, 240) })
       }
@@ -784,6 +803,13 @@ export async function createWechatDraft({
       lastError: info.message,
       lastErrorCode: info.code,
       note: info.message,
+      retryable: retryableWechatFailure(info.code, info.wechatCode),
+    }, {
+      action: 'wechat-draft',
+      ok: false,
+      code: info.code || 'wechat-api-error',
+      error: info.message,
+      retryable: retryableWechatFailure(info.code, info.wechatCode),
     })
     appendRun({
       at: new Date().toISOString(),

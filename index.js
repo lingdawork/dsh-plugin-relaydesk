@@ -12,9 +12,11 @@ import { rejectUntrusted } from './lib/admission.js'
 import { loadConfig, saveConfig, listBrands, dataDir, exportsDir, normalizeWechatConfig } from './src/config.js'
 import { listArticles, resolveArticleInput, parseArticle } from './src/parser.js'
 import { buildArticle, exportPackage, writeBuildDocuments } from './src/build.js'
-import { platformStates, updatePlatformState, markGenerated, listRecords, appendRun, ensureParent } from './src/store.js'
+import { platformStates, updatePlatformState, markGenerated, listRecords, ledgerSummary, ledgerCsv, appendRun, ensureParent } from './src/store.js'
 import { registerAgentTools, createAgentToolDefinitions } from './src/agent-tools.js'
 import { checkWechatCredentials, createWechatDraft, wechatCredentialStatus, WechatDraftError } from './src/wechat.js'
+import { prepareBrowserDraft, renderBrowserDraftPage, BrowserDraftError } from './src/browser-draft.js'
+import { retryPlatform, RetryError } from './src/retry.js'
 
 const API_PREFIX = '/dsh-relaydesk/api'
 const MAX_BODY_BYTES = 2 * 1024 * 1024
@@ -44,6 +46,21 @@ function sendJson(res, status, payload) {
   res.setHeader('content-type', 'application/json; charset=utf-8')
   res.setHeader('cache-control', 'no-store')
   res.end(JSON.stringify(payload))
+}
+
+function escapeHtmlText(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function sendHtml(res, status, html) {
+  res.statusCode = status
+  res.setHeader('content-type', 'text/html; charset=utf-8')
+  res.setHeader('cache-control', 'no-store')
+  res.end(html)
+}
+
+function simpleHtml(title, message) {
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtmlText(title)}</title><style>body{margin:0;padding:40px 18px;background:#ECEAE2;color:#111418;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}.box{max-width:640px;margin:0 auto;background:#fff;border:1px solid #D7D2C4;border-radius:10px;padding:22px 24px}h1{margin:0 0 8px;font-size:17px;color:#0F4C5C}p{margin:0;color:#4D545C;font-size:13px;line-height:1.75}</style></head><body><div class="box"><h1>${escapeHtmlText(title)}</h1><p>${escapeHtmlText(message)}</p></div></body></html>`
 }
 
 function readJsonBody(req) {
@@ -157,6 +174,39 @@ function resolveRequestedArticle(config, input) {
   }
 }
 
+function handleBrowserDraftPage(req, res, url) {
+  const config = loadConfig()
+  const q = url.searchParams
+  const resolved = resolveRequestedArticle(config, q.get('article') || '')
+  if (resolved.error) {
+    sendHtml(res, 404, simpleHtml('未找到稿件', resolved.error))
+    return
+  }
+  try {
+    const html = renderBrowserDraftPage({ filePath: resolved.filePath, config, platform: q.get('platform') || '' })
+    sendHtml(res, 200, html)
+  } catch (error) {
+    if (error instanceof BrowserDraftError) {
+      sendHtml(res, error.status || 422, simpleHtml('无法生成浏览器辅助草稿', `${error.message}${error.hint ? `。${error.hint}` : ''}`))
+      return
+    }
+    sendHtml(res, 500, simpleHtml('生成浏览器辅助草稿失败', String(error?.message || error)))
+  }
+}
+
+function handleLedgerCsv(req, res) {
+  try {
+    const csv = ledgerCsv()
+    res.statusCode = 200
+    res.setHeader('content-type', 'text/csv; charset=utf-8')
+    res.setHeader('content-disposition', "attachment; filename*=UTF-8''relaydesk-ledger.csv")
+    res.setHeader('cache-control', 'no-store')
+    res.end(csv)
+  } catch (error) {
+    sendJson(res, 500, { ok: false, error: 'ledger-export-failed', detail: String(error?.message || error) })
+  }
+}
+
 async function handleGet(ctx, req, res, url) {
   const config = loadConfig()
   const q = url.searchParams
@@ -166,7 +216,7 @@ async function handleGet(ctx, req, res, url) {
     return
   }
   if (q.get('records') === '1') {
-    sendJson(res, 200, { ok: true, records: listRecords(), version: PLUGIN_VERSION })
+    sendJson(res, 200, { ok: true, records: listRecords(), summary: ledgerSummary(), version: PLUGIN_VERSION })
     return
   }
   if (q.get('config') === '1') {
@@ -255,6 +305,69 @@ async function handlePost(ctx, req, res, url) {
     return
   }
 
+  if (action === 'browser-draft') {
+    let articleForState = null
+    try {
+      articleForState = parseArticle(resolved.filePath, { config })
+    } catch {
+      articleForState = null
+    }
+    try {
+      const result = prepareBrowserDraft({ filePath: resolved.filePath, config, platform: body.platform })
+      sendJson(res, 200, Object.assign({}, result, { state: articleForState ? platformStates(articleForState) : result.state }))
+    } catch (error) {
+      if (error instanceof BrowserDraftError) {
+        const payload = error.toJSON()
+        if (articleForState) payload.state = platformStates(articleForState)
+        sendJson(res, error.status || 422, payload)
+      } else {
+        sendJson(res, 500, { ok: false, error: 'browser-draft-failed', detail: String(error?.message || error) })
+      }
+    }
+    return
+  }
+
+  if (action === 'retry') {
+    let articleForState = null
+    try {
+      articleForState = parseArticle(resolved.filePath, { config })
+    } catch {
+      articleForState = null
+    }
+    try {
+      const result = await retryPlatform({
+        filePath: resolved.filePath,
+        config,
+        ctx,
+        platform: body.platform,
+        confirm: body.confirm === true,
+      })
+      sendJson(res, 200, Object.assign({}, result, { state: articleForState ? platformStates(articleForState) : result.state }))
+    } catch (error) {
+      if (error instanceof RetryError) {
+        const payload = error.toJSON()
+        if (articleForState) payload.state = platformStates(articleForState)
+        sendJson(res, error.status || 400, payload)
+        return
+      }
+      if (error instanceof WechatDraftError) {
+        const status = error.code === 'confirmation-required' || error.code === 'credentials-missing' ? 400 : error.code === 'preflight-failed' ? 422 : 502
+        const payload = error.toJSON()
+        if (articleForState) payload.state = platformStates(articleForState)
+        sendJson(res, status, payload)
+        return
+      }
+      if (error instanceof BrowserDraftError) {
+        const payload = error.toJSON()
+        if (articleForState) payload.state = platformStates(articleForState)
+        sendJson(res, error.status || 422, payload)
+        return
+      }
+      sendJson(res, 500, { ok: false, error: 'retry-failed', detail: String(error?.message || error) })
+    }
+    return
+  }
+
   if (action === 'render') {
     try {
       const build = buildArticle({ filePath: resolved.filePath, config })
@@ -335,6 +448,16 @@ async function handlePost(ctx, req, res, url) {
               status: 'failed',
               note: String(error?.message || error),
               lastError: String(error?.message || error),
+              lastErrorCode: 'wechat-draft-failed',
+              retryable: true,
+            }, {
+              attempt: {
+                action: 'wechat-draft',
+                ok: false,
+                code: 'wechat-draft-failed',
+                error: String(error?.message || error),
+                retryable: true,
+              },
             })
           } catch {
             /* ignore ledger failure */
@@ -376,11 +499,17 @@ async function handlePost(ctx, req, res, url) {
     }
     try {
       const article = parseArticle(resolved.filePath, { config })
-      const state = updatePlatformState(article, platform, {
+      const patch = {
         status,
         url: typeof body.url === 'string' ? body.url.trim() : '',
         note: typeof body.note === 'string' ? body.note.trim() : '',
-      })
+      }
+      if (status === 'published') {
+        patch.lastError = ''
+        patch.lastErrorCode = ''
+        patch.retryable = false
+      }
+      const state = updatePlatformState(article, platform, patch)
       sendJson(res, 200, { ok: true, platform, state })
     } catch (error) {
       sendJson(res, 500, { ok: false, error: 'record-failed', detail: String(error?.message || error) })
@@ -425,6 +554,14 @@ export async function handleRequest(ctx, req, res) {
 
   if (method === 'GET' && url.pathname === `${API_PREFIX}/download`) {
     handleDownload(req, res, url)
+    return
+  }
+  if (method === 'GET' && url.pathname === `${API_PREFIX}/ledger.csv`) {
+    handleLedgerCsv(req, res)
+    return
+  }
+  if (method === 'GET' && url.pathname === `${API_PREFIX}/browser-draft`) {
+    handleBrowserDraftPage(req, res, url)
     return
   }
   if (method === 'GET') {

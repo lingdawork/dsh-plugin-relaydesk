@@ -128,6 +128,20 @@ window.__ModuleLoader__.load({
       failed: '失败',
     }
     const PLATFORM_LABEL = { wechat: '公众号', csdn: 'CSDN', bilibili: 'B站' }
+    const PLATFORM_EDITOR = {
+      csdn: 'https://editor.csdn.net/md/',
+      bilibili: 'https://member.bilibili.com/platform/upload/video/frame',
+    }
+
+    function formatTime(ts) {
+      const num = Number(ts) || 0
+      if (!num) return ''
+      try {
+        return new Date(num).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      } catch {
+        return ''
+      }
+    }
 
     async function getJson(url) {
       const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' })
@@ -221,6 +235,9 @@ window.__ModuleLoader__.load({
         })
         const [wechatResult, setWechatResult] = React.useState(null)
         const [wechatConfirm, setWechatConfirm] = React.useState(false)
+        const [confirmAction, setConfirmAction] = React.useState('draft')
+        const [ledgerSummary, setLedgerSummary] = React.useState(null)
+        const [recordFilter, setRecordFilter] = React.useState('all')
         const previewRef = React.useRef(null)
 
         function showNotice(message, delay) {
@@ -267,6 +284,7 @@ window.__ModuleLoader__.load({
           try {
             const res = await getJson(`${API}?records=1&t=${Date.now()}`)
             setRecords(Array.isArray(res.records) ? res.records : [])
+            setLedgerSummary(res.summary || null)
           } catch (err) {
             setError(String(err && err.message ? err.message : err))
           }
@@ -461,22 +479,143 @@ window.__ModuleLoader__.load({
 
         async function confirmWechatDraft(force) {
           if (!selected || busy) return
+          const mode = confirmAction === 'retry' ? 'retry' : 'draft'
           setBusy('wechat-draft')
           setError('')
           try {
-            const res = await postJson('/wechat/draft', { article: selected, confirm: true, force: force === true })
+            const body = mode === 'retry'
+              ? { article: selected, platform: 'wechat', confirm: true }
+              : { article: selected, confirm: true, force: force === true }
+            const res = await postJson(mode === 'retry' ? '/retry' : '/wechat/draft', body)
             setWechatConfirm(false)
+            setConfirmAction('draft')
             setWechatResult({ type: 'draft', data: res })
             if (res.state) {
               setData((prev) => (prev ? Object.assign({}, prev, { state: res.state }) : prev))
             }
-            showNotice(res.reused ? `已复用已有草稿：${res.draftId}` : `公众号草稿已创建并回查通过：${res.draftId}`, 4200)
+            const prefix = mode === 'retry' ? '重试成功：' : ''
+            showNotice(res.reused ? `${prefix}已复用已有草稿：${res.draftId}` : `${prefix}公众号草稿已创建并回查通过：${res.draftId}`, 4200)
           } catch (err) {
             setWechatConfirm(false)
+            setConfirmAction('draft')
             const hint = err && err.hint ? ` ${err.hint}` : ''
             setError(`${err && err.message ? err.message : err}${hint}`)
             const st = err && err.data && err.data.state
             if (st) setData((prev) => (prev ? Object.assign({}, prev, { state: st }) : prev))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        function askWechatConfirm(mode) {
+          setError('')
+          setWechatResult(null)
+          setConfirmAction(mode)
+          setWechatConfirm(true)
+        }
+
+        async function handleBrowserDraft(plat) {
+          if (!selected || busy) return
+          const target = plat || platform
+          let tab = null
+          try {
+            tab = window.open('about:blank', '_blank')
+          } catch {
+            tab = null
+          }
+          setBusy('browser-' + target)
+          setError('')
+          try {
+            const res = await postJson('/browser-draft', { article: selected, platform: target })
+            if (res.state) setData((prev) => (prev ? Object.assign({}, prev, { state: res.state }) : prev))
+            showNotice(`浏览器辅助草稿已准备：${res.draftId}`, 3600)
+            if (res.pageUrl) {
+              const href = new URL(res.pageUrl, window.location.origin).href
+              if (tab) {
+                try {
+                  tab.opener = null
+                  tab.location.href = href
+                } catch {
+                  tab = null
+                }
+              }
+              if (!tab) showNotice('草稿页已准备，请点击「打开草稿页」', 4200)
+            }
+          } catch (err) {
+            if (tab) {
+              try { tab.close() } catch { /* ignore */ }
+            }
+            const hint = err && err.hint ? ` ${err.hint}` : ''
+            setError(`${err && err.message ? err.message : err}${hint}`)
+            const st = err && err.data && err.data.state
+            if (st) setData((prev) => (prev ? Object.assign({}, prev, { state: st }) : prev))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        function openBrowserDraftPage(plat) {
+          const b = states[plat] && states[plat].browserDraft
+          if (!b || !b.pageUrl) {
+            showNotice('请先生成浏览器辅助草稿', 2600)
+            return
+          }
+          window.open(b.pageUrl, '_blank', 'noopener')
+        }
+
+        function openPlatformEditor(plat) {
+          const b = states[plat] && states[plat].browserDraft
+          const url = (b && b.editorUrl) || PLATFORM_EDITOR[plat]
+          if (url) window.open(url, '_blank', 'noopener')
+        }
+
+        async function retryBrowserPlatform(plat) {
+          if (!selected || busy) return
+          setBusy('retry-' + plat)
+          setError('')
+          try {
+            const res = await postJson('/retry', { article: selected, platform: plat })
+            if (res.state) setData((prev) => (prev ? Object.assign({}, prev, { state: res.state }) : prev))
+            showNotice(`${PLATFORM_LABEL[plat]} 重试成功：浏览器辅助草稿已准备`, 3600)
+            if (res.pageUrl) window.open(res.pageUrl, '_blank', 'noopener')
+          } catch (err) {
+            const hint = err && err.hint ? ` ${err.hint}` : ''
+            setError(`${err && err.message ? err.message : err}${hint}`)
+            const st = err && err.data && err.data.state
+            if (st) setData((prev) => (prev ? Object.assign({}, prev, { state: st }) : prev))
+          } finally {
+            setBusy('')
+          }
+        }
+
+        async function handleRecordRetry(rec, plat) {
+          if (busy) return
+          if (plat === 'wechat') {
+            let ok = false
+            try {
+              ok = window.confirm('重试创建公众号草稿？只创建草稿并回查，不会发布或群发。')
+            } catch {
+              ok = false
+            }
+            if (!ok) return
+          }
+          const key = `record-retry-${rec.slug}-${plat}`
+          setBusy(key)
+          setError('')
+          try {
+            const res = await postJson('/retry', {
+              article: rec.path || rec.slug,
+              platform: plat,
+              confirm: plat === 'wechat' ? true : undefined,
+            })
+            const nextStatus = res.state && res.state[plat] ? res.state[plat].status : 'draft_ready'
+            showNotice(`已重试 ${PLATFORM_LABEL[plat]}：${STATUS_LABEL[nextStatus] || nextStatus}`, 3200)
+            await loadRecords()
+            if (res.pageUrl) window.open(res.pageUrl, '_blank', 'noopener')
+          } catch (err) {
+            const hint = err && err.hint ? ` ${err.hint}` : ''
+            setError(`${err && err.message ? err.message : err}${hint}`)
+            await loadRecords()
           } finally {
             setBusy('')
           }
@@ -488,6 +627,7 @@ window.__ModuleLoader__.load({
           setNotice('')
           setWechatResult(null)
           setWechatConfirm(false)
+          setConfirmAction('draft')
         }
 
         const checkIco = (level) => (level === 'pass' ? '✓' : level === 'warn' ? '!' : '✕')
@@ -501,7 +641,7 @@ window.__ModuleLoader__.load({
             { className: 'rld-brand' },
             h('span', { className: 'rld-brand__glyph' }, h(Glyph, { size: 13 })),
             h('span', { className: 'rld-brand__name' }, '发布台 RelayDesk'),
-            h('span', { className: 'rld-brand__ver' }, 'v0.2')
+            h('span', { className: 'rld-brand__ver' }, 'v0.3')
           ),
           h(
             'button',
@@ -663,13 +803,83 @@ window.__ModuleLoader__.load({
             )
           )
         } else if (view === 'records') {
+          const filterBtn = (key, label) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'rld-btn' + (recordFilter === key ? ' rld-btn--primary' : ''),
+                style: { minHeight: 22, padding: '0 8px', fontSize: 10.5 },
+                onClick: () => setRecordFilter(key),
+              },
+              label
+            )
+          const filteredRecords = records.filter((rec) =>
+            recordFilter === 'all'
+              ? true
+              : ['wechat', 'csdn', 'bilibili'].some((key) => ((rec.platforms && rec.platforms[key]) || {}).status === recordFilter)
+          )
           body = h(
             'div',
             { className: 'rld-body' },
-            records.length === 0
-              ? h('div', { className: 'rld-empty' }, '还没有发布记录。生成、复制或标记已发布后会出现在这里。')
-              : records.map((rec) =>
-                  h(
+            h(
+              'div',
+              { className: 'rld-card' },
+              h(
+                'div',
+                { className: 'rld-card__title' },
+                h('span', null, '发布台账'),
+                h(
+                  'a',
+                  {
+                    className: 'rld-link',
+                    href: API + '/ledger.csv',
+                    target: '_blank',
+                    rel: 'noreferrer noopener',
+                    style: { fontWeight: 400 },
+                  },
+                  '导出 CSV'
+                )
+              ),
+              h(
+                'div',
+                { style: { color: T.text2, fontSize: 10.5, lineHeight: 1.6, marginBottom: 7 } },
+                ledgerSummary
+                  ? `文章 ${ledgerSummary.articles} · 已发布 ${ledgerSummary.published} · 草稿 ${ledgerSummary.draftReady} · 失败 ${ledgerSummary.failed} · 尝试 ${ledgerSummary.attempts}`
+                  : '统计加载中…'
+              ),
+              h(
+                'div',
+                { style: { display: 'flex', flexWrap: 'wrap', gap: 5 } },
+                filterBtn('all', '全部'),
+                filterBtn('failed', '失败'),
+                filterBtn('draft_ready', '草稿'),
+                filterBtn('published', '已发布'),
+                filterBtn('idle', '未开始')
+              )
+            ),
+            filteredRecords.length === 0
+              ? h(
+                  'div',
+                  { className: 'rld-empty' },
+                  recordFilter === 'all' ? '还没有发布记录。生成、复制或标记已发布后会出现在这里。' : '当前筛选下没有记录。'
+                )
+              : filteredRecords.map((rec) => {
+                  const retryBtn = (key, label) => {
+                    const busyKey = `record-retry-${rec.slug}-${key}`
+                    return h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'rld-btn rld-btn--accent',
+                        style: { minHeight: 20, padding: '0 7px', fontSize: 10.5 },
+                        disabled: busy === busyKey,
+                        onClick: () => handleRecordRetry(rec, key),
+                      },
+                      busy === busyKey ? '重试中…' : label
+                    )
+                  }
+                  return h(
                     'div',
                     { key: rec.slug + rec.path, className: 'rld-record' },
                     h('div', { className: 'rld-record__title' }, rec.title || rec.slug),
@@ -688,11 +898,34 @@ window.__ModuleLoader__.load({
                     ),
                     ['wechat', 'csdn', 'bilibili'].map((key) => {
                       const st = (rec.platforms && rec.platforms[key]) || {}
-                      if (!st.draftId) return null
+                      const browser = st.browserDraft
+                      const draftKey = st.draftId || (browser && browser.id) || ''
+                      if (!draftKey && !st.lastError && !st.attemptCount) return null
                       return h(
                         'div',
-                        { key: 'draft-' + key, className: 'rld-record__row' },
-                        h('span', null, `${PLATFORM_LABEL[key]}草稿 ID：${st.draftId}${st.draftVerified ? ' · 已回查' : ''}`)
+                        {
+                          key: 'detail-' + key,
+                          className: 'rld-record__row',
+                          style: { alignItems: 'center' },
+                        },
+                        h('span', { style: { fontWeight: 600, color: T.text2 } }, PLATFORM_LABEL[key]),
+                        draftKey
+                          ? h(
+                              'span',
+                              null,
+                              `草稿 ${draftKey}${st.draftId ? (st.draftVerified ? ' · 已回查' : '') : browser && browser.preparedAt ? ` · ${formatTime(browser.preparedAt)} 准备` : ''}`
+                            )
+                          : null,
+                        browser && browser.pageUrl
+                          ? h(
+                              'a',
+                              { className: 'rld-link', href: browser.pageUrl, target: '_blank', rel: 'noreferrer noopener' },
+                              '打开草稿页'
+                            )
+                          : null,
+                        st.attemptCount ? h('span', null, `尝试 ${st.attemptCount} 次`) : null,
+                        st.lastError ? h('span', { style: { color: T.bad, wordBreak: 'break-word' } }, st.lastError) : null,
+                        st.status === 'failed' ? retryBtn(key, '重试') : null
                       )
                     }),
                     ['wechat', 'csdn', 'bilibili'].map((key) => {
@@ -706,7 +939,7 @@ window.__ModuleLoader__.load({
                       )
                     })
                   )
-                )
+                })
           )
         } else if (roots.length === 0) {
           body = h(
@@ -823,6 +1056,19 @@ window.__ModuleLoader__.load({
                         wState.lastError ? h('div', { style: { color: T.bad } }, wState.lastError) : null
                       )
                     : null,
+                  wState.status === 'failed'
+                    ? h(
+                        'div',
+                        { style: { marginBottom: 7, padding: '6px 8px', borderRadius: 6, border: `1px solid ${T.borderStrong}`, background: T.surface2, fontSize: 10.5, lineHeight: 1.6, wordBreak: 'break-word' } },
+                        h('div', { style: { fontWeight: 600, color: T.bad, marginBottom: 2 } }, '最近一次失败'),
+                        wState.lastError ? h('div', { style: { color: T.bad } }, wState.lastError) : null,
+                        h(
+                          'div',
+                          { style: { color: T.muted } },
+                          `尝试 ${wState.attemptCount || 0} 次${wState.lastAttemptAt ? ` · ${formatTime(wState.lastAttemptAt)}` : ''}`
+                        )
+                      )
+                    : null,
                   h(
                     'div',
                     { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: wechatResult || wechatConfirm ? 8 : 0 } },
@@ -837,14 +1083,22 @@ window.__ModuleLoader__.load({
                         type: 'button',
                         className: 'rld-btn rld-btn--primary',
                         disabled: Boolean(busy) || (wechatStatus && !wechatStatus.configured),
-                        onClick: () => {
-                          setError('')
-                          setWechatResult(null)
-                          setWechatConfirm(true)
-                        },
+                        onClick: () => askWechatConfirm('draft'),
                       },
-                      busy === 'wechat-draft' ? '创建中…' : '生成公众号草稿'
-                    )
+                      busy === 'wechat-draft' && confirmAction === 'draft' ? '创建中…' : '生成公众号草稿'
+                    ),
+                    wState.status === 'failed'
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'rld-btn rld-btn--accent',
+                            disabled: Boolean(busy),
+                            onClick: () => askWechatConfirm('retry'),
+                          },
+                          busy === 'wechat-draft' && confirmAction === 'retry' ? '重试中…' : '重试创建草稿'
+                        )
+                      : null
                   ),
                   wechatConfirm
                     ? h(
@@ -853,12 +1107,12 @@ window.__ModuleLoader__.load({
                         h(
                           'div',
                           { style: { fontWeight: 600, marginBottom: 4 } },
-                          '确认在公众号后台创建草稿？'
+                          confirmAction === 'retry' ? '确认重试创建公众号草稿？' : '确认在公众号后台创建草稿？'
                         ),
                         h(
                           'div',
                           { style: { color: T.text2, marginBottom: 7 } },
-                          `将上传封面与 ${article.images ? article.images.length : 0} 张正文图，然后创建一篇草稿并回查校验。不会发布或群发，发布仍需你在公众号后台人工确认。`
+                          `将上传封面与 ${article.images ? article.images.length : 0} 张正文图，然后${confirmAction === 'retry' ? '重新' : ''}创建一篇草稿并回查校验。不会发布或群发，发布仍需你在公众号后台人工确认。`
                         ),
                         h(
                           'div',
@@ -866,7 +1120,13 @@ window.__ModuleLoader__.load({
                           h(
                             'button',
                             { type: 'button', className: 'rld-btn rld-btn--primary', disabled: busy === 'wechat-draft', onClick: () => confirmWechatDraft(false) },
-                            busy === 'wechat-draft' ? '创建草稿中…' : '确认创建草稿'
+                            busy === 'wechat-draft'
+                              ? confirmAction === 'retry'
+                                ? '重试中…'
+                                : '创建草稿中…'
+                              : confirmAction === 'retry'
+                                ? '确认重试'
+                                : '确认创建草稿'
                           ),
                           h('button', { type: 'button', className: 'rld-btn', onClick: () => setWechatConfirm(false) }, '取消')
                         )
@@ -905,6 +1165,102 @@ window.__ModuleLoader__.load({
                     'div',
                     { style: { marginTop: 7, color: T.muted, fontSize: 10, lineHeight: 1.55 } },
                     '安全边界：只调用素材上传、draft/add 与 draft/get；不调用发布/群发接口。'
+                  )
+                )
+              : null
+
+          const bState = states[platformKey] || {}
+          const bDraft = bState.browserDraft || null
+          const browserBusyKey = 'browser-' + platformKey
+          const browserRetryKey = 'retry-' + platformKey
+          const browserCard =
+            platform !== 'wechat'
+              ? h(
+                  'div',
+                  { className: 'rld-card', id: 'rld-browser-draft' },
+                  h(
+                    'div',
+                    { className: 'rld-card__title' },
+                    h('span', null, `${PLATFORM_LABEL[platform]} 浏览器辅助草稿（不自动发布）`),
+                    h(
+                      'span',
+                      { style: { fontWeight: 400, color: bState.status === 'failed' ? T.bad : bDraft ? T.ok : T.muted } },
+                      bState.status === 'failed' ? '准备失败' : bDraft ? '已准备' : '未生成'
+                    )
+                  ),
+                  h(
+                    'div',
+                    { style: { color: T.text2, fontSize: 10.5, lineHeight: 1.6, marginBottom: 7 } },
+                    '生成独立草稿页，在浏览器里逐项复制标题、正文/简介和标签，再打开官方编辑器人工发布。插件不会登录平台或保存 Cookie。'
+                  ),
+                  bDraft
+                    ? h(
+                        'div',
+                        { style: { marginBottom: 7, padding: '6px 8px', borderRadius: 6, background: T.surface2, fontSize: 10.5, lineHeight: 1.65, wordBreak: 'break-all' } },
+                        h('div', null, `草稿 ID：${bDraft.id}`),
+                        h(
+                          'div',
+                          { style: { color: T.muted } },
+                          `内容版本：${(bDraft.contentHash || '').slice(0, 10)}${bDraft.preparedAt ? ` · 准备于 ${formatTime(bDraft.preparedAt)}` : ''}`
+                        ),
+                        h('div', { style: { color: T.text2 } }, '状态：待平台人工确认（插件不自动发布）')
+                      )
+                    : null,
+                  bState.status === 'failed'
+                    ? h(
+                        'div',
+                        { style: { marginBottom: 7, padding: '6px 8px', borderRadius: 6, border: `1px solid ${T.borderStrong}`, background: T.surface2, fontSize: 10.5, lineHeight: 1.6, wordBreak: 'break-word' } },
+                        h('div', { style: { fontWeight: 600, color: T.bad, marginBottom: 2 } }, '最近一次失败'),
+                        bState.lastError ? h('div', { style: { color: T.bad } }, bState.lastError) : null,
+                        h(
+                          'div',
+                          { style: { color: T.muted } },
+                          `尝试 ${bState.attemptCount || 0} 次${bState.lastAttemptAt ? ` · ${formatTime(bState.lastAttemptAt)}` : ''}`
+                        )
+                      )
+                    : null,
+                  h(
+                    'div',
+                    { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'rld-btn rld-btn--primary',
+                        disabled: Boolean(busy),
+                        onClick: () => handleBrowserDraft(platformKey),
+                      },
+                      busy === browserBusyKey ? '准备中…' : bDraft ? '重新生成草稿页' : '准备并打开草稿页'
+                    ),
+                    bDraft
+                      ? h(
+                          'button',
+                          { type: 'button', className: 'rld-btn', onClick: () => openBrowserDraftPage(platformKey) },
+                          '打开草稿页'
+                        )
+                      : null,
+                    h(
+                      'button',
+                      { type: 'button', className: 'rld-btn', onClick: () => openPlatformEditor(platformKey) },
+                      `打开${PLATFORM_LABEL[platform]}编辑器`
+                    ),
+                    bState.status === 'failed'
+                      ? h(
+                          'button',
+                          {
+                            type: 'button',
+                            className: 'rld-btn rld-btn--accent',
+                            disabled: Boolean(busy),
+                            onClick: () => retryBrowserPlatform(platformKey),
+                          },
+                          busy === browserRetryKey ? '重试中…' : '重试准备草稿'
+                        )
+                      : null
+                  ),
+                  h(
+                    'div',
+                    { style: { marginTop: 7, color: T.muted, fontSize: 10, lineHeight: 1.55 } },
+                    '安全边界：只生成并打开本地草稿页；不登录平台、不保存 Cookie、不自动提交发布。'
                   )
                 )
               : null
@@ -980,6 +1336,7 @@ window.__ModuleLoader__.load({
                 )
               ),
               wechatDraftCard,
+              browserCard,
               preview,
               checkCard
             ),

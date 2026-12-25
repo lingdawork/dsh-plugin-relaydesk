@@ -7,9 +7,12 @@ import { buildArticle, exportPackage, writeBuildDocuments } from '../src/build.j
 import { runChecks } from '../src/checks.js'
 import { renderWechatHtml } from '../src/markdown.js'
 import { checkWechatCredentials, createWechatDraft, WechatDraftError } from '../src/wechat.js'
+import { prepareBrowserDraft, writeBrowserDraftPage, BrowserDraftError } from '../src/browser-draft.js'
+import { retryPlatform, RetryError } from '../src/retry.js'
+import { listRecords, ledgerSummary, ledgerCsv } from '../src/store.js'
 
 function help() {
-  console.log(`RelayDesk v0.2 — local publishing desk CLI
+  console.log(`RelayDesk v0.3 — local publishing desk CLI
 
 Usage:
   relaydesk list [--root <dir>]...
@@ -19,6 +22,10 @@ Usage:
   relaydesk export <article.md> [--out <zip>]
   relaydesk wechat-check
   relaydesk wechat-draft <article.md> --confirm [--force]
+  relaydesk browser-draft <article.md> --platform csdn|bilibili [--out <html>] [--json]
+  relaydesk retry <article.md> --platform wechat|csdn|bilibili [--confirm] [--json]
+  relaydesk records [--json]
+  relaydesk ledger [--out <csv>]
   relaydesk config
 
 Data directory: ${dataDir()}
@@ -95,6 +102,38 @@ async function main() {
       }
     }
     return result.ok ? 0 : 1
+  }
+
+  if (command === 'records') {
+    const output = { summary: ledgerSummary(), records: listRecords() }
+    if (flags.json) {
+      console.log(JSON.stringify(output, null, 2))
+    } else {
+      const s = output.summary
+      console.log(`台账：${s.articles} 篇文章 · 已发布 ${s.published} · 草稿 ${s.draftReady} · 失败 ${s.failed} · 尝试 ${s.attempts}`)
+      for (const rec of output.records) {
+        console.log(`\n${rec.title || rec.slug}`)
+        for (const key of ['wechat', 'csdn', 'bilibili']) {
+          const st = rec.platforms[key]
+          const draft = st.draftId || (st.browserDraft && st.browserDraft.id) || ''
+          console.log(`  ${key}\t${st.status}\t尝试 ${st.attemptCount || 0}${draft ? `\t草稿 ${draft}` : ''}${st.lastError ? `\t${st.lastError}` : ''}`)
+        }
+      }
+    }
+    return 0
+  }
+
+  if (command === 'ledger') {
+    const csv = ledgerCsv()
+    if (flags.out) {
+      const out = resolve(flags.out)
+      mkdirSync(dirname(out), { recursive: true })
+      writeFileSync(out, csv, 'utf8')
+      console.log(`台账 CSV 已导出：${out}`)
+    } else {
+      process.stdout.write(csv)
+    }
+    return 0
   }
 
   const filePath = args[1]
@@ -178,6 +217,72 @@ async function main() {
         console.error(`✗ ${error.message}`)
         if (error.hint) console.error(`  → ${error.hint}`)
         if (error.wechatCode) console.error(`  错误码：${error.wechatCode}`)
+        if (error.draftId) console.error(`  草稿 ID：${error.draftId}`)
+        return 1
+      }
+      throw error
+    }
+  }
+
+  if (command === 'browser-draft') {
+    const platform = flags.platform || 'csdn'
+    try {
+      const result = prepareBrowserDraft({ filePath: abs, config, platform })
+      const page = writeBrowserDraftPage({ filePath: abs, config, platform, outFile: typeof flags.out === 'string' ? flags.out : '' })
+      if (flags.json) {
+        console.log(JSON.stringify(Object.assign({}, result, { pagePath: page.filePath }), null, 2))
+      } else {
+        console.log(`浏览器辅助草稿：${result.platform} · ${result.title}`)
+        console.log(`草稿 ID：${result.draftId}${result.reused ? '（复用已有草稿）' : ''}`)
+        console.log(`本地草稿页：${page.filePath}`)
+        console.log(`官方编辑器：${result.editorUrl}`)
+        console.log('提示：插件不会登录平台或自动发布；在浏览器里逐项复制后人工发布。')
+      }
+      return 0
+    } catch (error) {
+      if (error instanceof BrowserDraftError) {
+        console.error(`✗ ${error.message}`)
+        if (error.hint) console.error(`  → ${error.hint}`)
+        return 1
+      }
+      throw error
+    }
+  }
+
+  if (command === 'retry') {
+    if (!flags.platform) {
+      console.error('缺少 --platform：请指定 wechat、csdn 或 bilibili。')
+      return 2
+    }
+    try {
+      const result = await retryPlatform({
+        filePath: abs,
+        config,
+        platform: flags.platform,
+        confirm: flags.confirm === true,
+      })
+      if (result.platform === 'csdn' || result.platform === 'bilibili') {
+        try {
+          const page = writeBrowserDraftPage({ filePath: abs, config, platform: result.platform })
+          result.pagePath = page.filePath
+        } catch {
+          /* retry itself already succeeded; page file is best-effort */
+        }
+      }
+      if (flags.json) {
+        console.log(JSON.stringify(result, null, 2))
+      } else {
+        console.log(`重试成功：${flags.platform} · ${result.title || ''}`)
+        if (result.draftId) console.log(`草稿 ID：${result.draftId}${result.reused ? '（复用已有草稿）' : ''}`)
+        if (result.verified) console.log('回查校验：通过')
+        if (result.pagePath) console.log(`本地草稿页：${result.pagePath}`)
+        if (result.editorUrl) console.log(`官方编辑器：${result.editorUrl}`)
+      }
+      return 0
+    } catch (error) {
+      if (error instanceof RetryError || error instanceof WechatDraftError || error instanceof BrowserDraftError) {
+        console.error(`✗ ${error.message}`)
+        if (error.hint) console.error(`  → ${error.hint}`)
         if (error.draftId) console.error(`  草稿 ID：${error.draftId}`)
         return 1
       }

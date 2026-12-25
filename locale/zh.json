@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "发布台 RelayDesk",
-    "description": "DSH 右侧栏的本地内容发布台：一份 Markdown 源稿生成公众号可粘贴版、CSDN/B站发布包，附带发布前检查与发布记录。"
+    "description": "DSH 右侧栏的本地内容发布台：一份 Markdown 源稿生成公众号可粘贴版、CSDN/B站发布包与浏览器辅助草稿，支持公众号草稿 API、失败重试与发布台账。"
   }
 }
